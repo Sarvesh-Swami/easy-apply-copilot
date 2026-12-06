@@ -1,0 +1,11 @@
+A. I run the script (like the last runs)
+I start it in your LinkedIn tab. It runs until it finishes a job or hits a NEEDS_ANSWER, then stops and returns a short summary: the question, its type, its options, and whether it's required. I answer from your facts or ask you, the answer is saved, and I tell it to continue.
+
+Reliable: yes, because I'm checking every result it returns.
+Limit: each call to the browser can only run about 15 seconds, so the script has to work in steps of one job or one page at a time. Its progress also has to be saved, so a page reload doesn't wipe it.
+
+B. The script runs on its own and calls the Claude API
+It runs as a browser extension or a Playwright script. For a new question, it sends the question, your facts and the matching bank entries to the Claude API and gets an answer back. This is fully independent of me, but it needs an API key, costs a small amount per question, and needs a fallback for when the API fails or the answer doesn't fit the field.
+
+C. The script runs on its own and queues unknowns
+For a new required question, it closes that application without submitting, writes the question to a "pending questions" file, and moves on to the next job. Later, you or I answer the whole list at once, the bank grows, and those jobs get retried. This is the simplest and most reliable option. It needs no AI during the run, and the only cost is some skipped jobs on early runs.

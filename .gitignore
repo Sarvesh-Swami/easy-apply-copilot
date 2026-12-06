@@ -1,0 +1,34 @@
+# --- run output ---
+logs/*
+!logs/.keep
+*.log
+captures/
+
+# --- extension packaging (never commit the signing key) ---
+*.crx
+*.pem
+*.zip
+
+# --- Python / Node ---
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+node_modules/
+
+# --- editors / OS ---
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# --- personal data ---
+# These files contain your phone, email, address, salary and answers.
+# Uncomment them before pushing this project to a public repository.
+# kb/bank.json
+# kb/learned.json
+# kb/job_apply_kb.json
+# kb/build_config.py
+# extension/config.js

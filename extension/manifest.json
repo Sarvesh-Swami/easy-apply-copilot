@@ -1,0 +1,14 @@
+{
+  "manifest_version": 3,
+  "name": "Easy Apply Copilot",
+  "version": "0.1.6",
+  "description": "Fills LinkedIn Easy Apply forms from your answer bank. Start it with LEA.start() in the console or ask Claude.",
+  "content_scripts": [
+    {
+      "matches": ["https://www.linkedin.com/*"],
+      "js": ["config.js", "brain.js"],
+      "world": "MAIN",
+      "run_at": "document_idle"
+    }
+  ]
+}

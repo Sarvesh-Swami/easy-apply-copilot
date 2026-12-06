@@ -1,0 +1,14 @@
+{
+ "are you comfortable for work location - gurugram, hybrid": "Yes",
+ "job title:": "AI Engineer",
+ "have you completed an end-to-end ml/data science project and a separate data engineering/big data project": "Yes",
+ "are you comfortable discussing your projects in depth, including algorithm selection, statistical reasoning, validation, dataset scale, and measurable results": "Yes",
+ "do you have at least 6+ years of hands-on experience in data science, machine learning, or ai/ml engineering": "Yes",
+ "photo": "@SKIP",
+ "are you a friend or family of a current employee of the company": "No",
+ "do you current hold any directorships or running any side businesses": "NO",
+ "have you trained a lora for an image or video model yourself, end to end (dataset, captions, training, testing)": "Yes",
+ "have you done vfx or post-production work (compositing, rotoscoping, keying, cleanup or grading) in nuke, after effects, davinci resolve/fusion or blender": "Yes",
+ "how many finished ai-generated videos (shorts, ads, music videos, films or sequences of 30 seconds or more) have you made": "4",
+ "does your resume include a link to an ai-generated video you made yourself (youtube, instagram, drive, etc.)": "No"
+}

@@ -1,0 +1,1123 @@
+{
+  "version": 1,
+  "updated": "2026-12-05",
+  "facts": {
+    "name": "Sarvesh Swami",
+    "location": "Delhi, India",
+    "salutation": "Mr.",
+    "gender": "Male",
+    "date_of_birth": "2001-07-10",
+    "address": {
+      "street": "N34, Uttam Nagar East",
+      "city": "Delhi",
+      "state": "Delhi",
+      "postal_code": "110059",
+      "country": "India"
+    },
+    "links": {
+      "linkedin": "https://www.linkedin.com/in/sarvesh-swami-10701e",
+      "github": "https://github.com/Sarvesh-Swami",
+      "portfolio": "https://sarveshh.me/",
+      "x": "https://x.com/dev_sarvi",
+      "facebook": "none - leave blank, or 'NA' if required"
+    },
+    "phone": "+91-8290323758",
+    "email": "sarveshswami10701@gmail.com",
+    "current_title": "AI Engineer",
+    "current_company": "Maaze",
+    "total_experience_years": 3,
+    "notice_period_days": 15,
+    "current_ctc_lpa": 4.8,
+    "expected_ctc_lpa": 9,
+    "education": [
+      {
+        "degree": "Bachelor of Computer Applications (BCA)",
+        "institution": "Maharaja Ganga Singh University",
+        "years": "2019-2022"
+      }
+    ],
+    "has_masters": false,
+    "work_authorization_india": true,
+    "needs_sponsorship": false,
+    "willing_to_relocate_in_india": true,
+    "work_modes_ok": [
+      "onsite",
+      "hybrid",
+      "remote"
+    ],
+    "skill_years": {
+      "Python": 3,
+      "AI/ML": 3,
+      "Generative AI / LLMs": 3,
+      "RAG": 3,
+      "LangChain/LangGraph": 2,
+      "Prompt Engineering": 3,
+      "FastAPI": 3,
+      "Node.js": 2,
+      "TypeScript/JavaScript": 2,
+      "PyTorch": 2,
+      "TensorFlow": 2,
+      "NLP": 3,
+      "Computer Vision": 1,
+      "Docker": 2,
+      "Kubernetes": 1,
+      "AWS": 2,
+      "Azure": 2,
+      "SQL": 3,
+      "C#/Unity": 2
+    },
+    "notes": "skill_years are derived from the resume; unknown skills -> ask user, never guess."
+  },
+  "user_overrides": [
+    "Any 'how many years of experience with X' question -> 3 (user: always 3-4; 3 keeps it consistent with 3 years total experience).",
+    "Any yes/no 'do you have experience with / have you worked with / familiar with' question -> Yes (user instruction).",
+    "Self-ratings -> highest or near-highest (9/10, Advanced).",
+    "Serving notice period -> always No.",
+    "Salary fields that are short text inputs must be plain numbers (480000 / 900000) - '9 LPA' caused 'Invalid input' at Trademo."
+  ],
+  "awkward_rule": "No exact truthful option -> choose the closest option; if a blank / 'Prefer not to say' / 'Other' option exists, that is acceptable. Required + unknown -> ask user. Optional fields: fill from facts whenever possible.",
+  "match_rules": {
+    "exact_after_normalize": "auto-fill",
+    "near_match": "do not auto-fill; resolve from facts or ask user, then save as new entry",
+    "no_match": "resolve from facts if unambiguous, else ask user; save"
+  },
+  "question_bank": [
+    {
+      "q": "have you completed the following level of education: bachelor of computer applications & master of computer applications?",
+      "type": "radio",
+      "answer": "No",
+      "source": "facts.has_masters=false",
+      "seen": 0
+    },
+    {
+      "q": "what is your notice period?",
+      "type": "text|dropdown",
+      "answer": "15 days",
+      "source": "user",
+      "seen": 0
+    },
+    {
+      "q": "current ctc",
+      "type": "text",
+      "answer": "480000 (4.8 LPA)",
+      "source": "user",
+      "seen": 0
+    },
+    {
+      "q": "expected ctc",
+      "type": "text",
+      "answer": "900000 (9 LPA)",
+      "source": "user",
+      "seen": 0
+    },
+    {
+      "q": "how many years of work experience do you have with machine tools?",
+      "type": "text",
+      "answer": "3",
+      "source": "linkedin_prefill (user's earlier answer)",
+      "seen": 1,
+      "note": "odd skill name; confirm with user"
+    },
+    {
+      "q": "are you comfortable commuting to this job's location?",
+      "type": "radio",
+      "answer": "Yes",
+      "source": "facts.willing_to_relocate_in_india",
+      "seen": 1
+    },
+    {
+      "q": "have you completed the following level of education: bachelor's degree?",
+      "type": "radio",
+      "answer": "Yes",
+      "source": "facts.education",
+      "seen": 1
+    },
+    {
+      "q": "what is your level of proficiency in english?",
+      "type": "select",
+      "answer": "Professional",
+      "source": "linkedin_prefill",
+      "seen": 1
+    },
+    {
+      "q": "have you deployed a machine learning model to production using tools like docker, kubernetes, or cloud services?",
+      "type": "radio",
+      "answer": "Yes",
+      "source": "facts (resume: Docker, Kubernetes, Azure Functions)",
+      "seen": 1
+    },
+    {
+      "q": "have you used langchain to build multi-step ai workflows or agent-like systems?",
+      "type": "radio",
+      "answer": "Yes",
+      "source": "facts (resume: LangGraph, agentic AI)",
+      "seen": 1
+    },
+    {
+      "q": "have you implemented an ai agent framework that incorporates planning, memory, or tool usage to enable autonomous task execution using llms—without fine-tuning the underlying model?",
+      "type": "radio",
+      "answer": "Yes",
+      "source": "facts (resume: agentic AI, orchestrator)",
+      "seen": 1
+    },
+    {
+      "q": "we must fill this position urgently. can you start immediately?",
+      "type": "radio",
+      "answer": "No",
+      "source": "facts.notice_period_days=15 (LinkedIn prefill was Yes - overridden)",
+      "seen": 1
+    },
+    {
+      "q": "how many years of work experience do you have with python (programming language)?",
+      "type": "text",
+      "answer": "3",
+      "source": "facts (LinkedIn prefill was 4 - overridden to match 3 yrs total)",
+      "seen": 1
+    },
+    {
+      "q": "how many years of work experience do you have with microsoft azure?",
+      "type": "text",
+      "answer": "2",
+      "source": "facts (matches prefill)",
+      "seen": 1
+    },
+    {
+      "q": "how many years of work experience do you have with google cloud platform (gcp)?",
+      "type": "text",
+      "answer": "0",
+      "source": "facts (only a GCP certificate, no work use)",
+      "seen": 1
+    },
+    {
+      "q": "how many years of work experience do you have with artificial intelligence (ai)?",
+      "type": "text",
+      "answer": "3",
+      "source": "rule: skill_years",
+      "seen": 1
+    },
+    {
+      "q": "what is your cctc (per annum)?",
+      "type": "text",
+      "answer": "480000",
+      "source": "facts.current_ctc_lpa",
+      "seen": 1
+    },
+    {
+      "q": "what is your ectc (per annum)?",
+      "type": "text",
+      "answer": "900000",
+      "source": "facts.expected_ctc_lpa",
+      "seen": 1
+    },
+    {
+      "q": "what is your notice period (in days)?",
+      "type": "text",
+      "answer": "15",
+      "source": "facts.notice_period_days",
+      "seen": 1
+    },
+    {
+      "q": "from scale 1-10, what is your proficiency in llm application development, agentic, and python?",
+      "type": "text",
+      "answer": "9",
+      "source": "user rule: self-ratings -> highest or near-highest",
+      "seen": 1
+    },
+    {
+      "q": "do you have experience in building ai?",
+      "type": "text",
+      "answer": "Yes, 3 years building production RAG systems, LLM orchestration and agentic AI applications",
+      "source": "facts",
+      "seen": 1
+    },
+    {
+      "q": "what is your current salary?",
+      "type": "text",
+      "answer": "480000",
+      "source": "facts.current_ctc_lpa",
+      "seen": 1
+    },
+    {
+      "q": "what is your expected salary?",
+      "type": "text",
+      "answer": "900000",
+      "source": "facts.expected_ctc_lpa",
+      "seen": 1
+    },
+    {
+      "q": "how many years of experience do you have with python?",
+      "type": "select (ranges)",
+      "answer": "3 -> '3-5 Years'",
+      "source": "facts + range rule",
+      "seen": 1
+    },
+    {
+      "q": "select your python experience level",
+      "type": "select",
+      "answer": "Advanced",
+      "source": "facts/self-rating rule",
+      "seen": 1
+    },
+    {
+      "q": "do you have hands-on experience with lang chain and lang graph?",
+      "type": "radio",
+      "answer": "Yes",
+      "source": "facts",
+      "seen": 1
+    },
+    {
+      "q": "do you have experience building the ai assistants or ai agents?",
+      "type": "radio",
+      "answer": "Yes",
+      "source": "facts",
+      "seen": 1
+    },
+    {
+      "q": "please describe your most recent project involving artificial intelligence (ai)...",
+      "type": "textarea (max 1440)",
+      "answer": "Maaze fleet-operations chatbot (RAG, 40% less manual lookup) + collision detection 94%, re-ID 90%, collision prediction 92% - only resume facts",
+      "source": "facts (resume)",
+      "seen": 1
+    },
+    {
+      "q": "what is your salary expectation monthly?",
+      "type": "text",
+      "answer": "75000",
+      "source": "facts.expected_ctc_lpa / 12",
+      "seen": 1
+    },
+    {
+      "q": "are you legally authorized to work in the country for which you are applying?",
+      "type": "radio",
+      "answer": "Yes",
+      "source": "facts.work_authorization_india (India jobs only)",
+      "seen": 1
+    },
+    {
+      "q": "how many days/months is your notice period?",
+      "type": "text",
+      "answer": "15 days",
+      "source": "facts",
+      "seen": 1
+    },
+    {
+      "q": "are you currently servicing notice period?",
+      "type": "radio",
+      "answer": "No",
+      "source": "user: always No",
+      "seen": 1
+    },
+    {
+      "q": "are you available to start immediately?",
+      "type": "text",
+      "answer": "No, 15 days notice period",
+      "source": "facts",
+      "seen": 1
+    },
+    {
+      "q": "<data-processing / privacy consent checkbox> 'I consent'",
+      "type": "checkbox",
+      "answer": "tick",
+      "source": "user: yes for all applications",
+      "seen": 1
+    },
+    {
+      "q": "how soon can you join (in days)?",
+      "type": "textarea",
+      "answer": "15",
+      "source": "facts",
+      "seen": 1
+    },
+    {
+      "q": "what is your current fixed salary?",
+      "type": "text",
+      "answer": "480000",
+      "source": "facts",
+      "seen": 1
+    },
+    {
+      "q": "what is your expected salary?",
+      "type": "textarea",
+      "answer": "900000",
+      "source": "bank (2nd time seen)",
+      "seen": 2
+    },
+    {
+      "q": "have you completed the following level of education: bachelor of computer applications & master of computer applications?",
+      "type": "radio",
+      "answer": "No",
+      "source": "bank hit (seeded)",
+      "seen": 1
+    },
+    {
+      "q": "<resume page> summary*",
+      "type": "textarea",
+      "answer": "resume summary + top 3 achievements + core stack (524 chars)",
+      "source": "facts (resume)",
+      "seen": 1
+    },
+    {
+      "q": "<resume page> headline",
+      "type": "text (max 127)",
+      "answer": "AI Engineer | RAG, LLM Orchestration, Agentic & Real-time AI",
+      "source": "facts",
+      "seen": 1
+    },
+    {
+      "q": "what is your current ctc (fixed)?",
+      "type": "textarea",
+      "answer": "4.8 LPA",
+      "source": "facts",
+      "seen": 1
+    },
+    {
+      "q": "what is your expected ctc?",
+      "type": "textarea",
+      "answer": "9 LPA",
+      "source": "facts",
+      "seen": 1
+    },
+    {
+      "q": "what is your notice period (preferably - immediate joiners)?",
+      "type": "textarea",
+      "answer": "15 days",
+      "source": "facts",
+      "seen": 1
+    },
+    {
+      "q": "are you based out of delhi / ncr location?",
+      "type": "textarea",
+      "answer": "Yes, Delhi",
+      "source": "facts.location",
+      "seen": 1
+    },
+    {
+      "q": "do you have experience in the area of voice ai / telephony / agentic ai?",
+      "type": "textarea",
+      "answer": "Yes - real-time AI meeting assistant (150+ daily users), Twilio Voice, agentic orchestration + agent catalog",
+      "source": "facts (resume)",
+      "seen": 1
+    },
+    {
+      "q": "how many years of work experience do you have with spring framework / spring boot / java?",
+      "type": "text",
+      "answer": "0",
+      "source": "facts (not on resume)",
+      "seen": 1
+    },
+    {
+      "q": "linkedin*",
+      "type": "text (required)",
+      "answer": "https://www.linkedin.com/in/sarvesh-swami-10701e",
+      "source": "resume PDF hyperlink",
+      "seen": 1
+    },
+    {
+      "q": "city / country",
+      "type": "text",
+      "answer": "Delhi / India",
+      "source": "facts",
+      "seen": 1
+    },
+    {
+      "q": "skill set",
+      "type": "textarea",
+      "answer": "resume Technical Skills, comma-separated",
+      "source": "facts",
+      "seen": 1
+    },
+    {
+      "q": "street / province / postal code / facebook / x / salutation / current job title (Fresher/Project-Lead/Project-Manager)",
+      "type": "optional",
+      "answer": "leave blank",
+      "source": "rule: optional + unknown or no truthful option -> blank",
+      "seen": 1
+    },
+    {
+      "q": "are you willing to take a drug test, in accordance with local law/regulations?",
+      "type": "radio",
+      "answer": "Yes",
+      "source": "linkedin_prefill (user's earlier answer)",
+      "seen": 1
+    },
+    {
+      "q": "what's your notice period/ how soon you can join us (answers in number of days)?",
+      "type": "text",
+      "answer": "15",
+      "source": "concept",
+      "seen": 1
+    },
+    {
+      "q": "are you staying in delhi/ncr?",
+      "type": "radio",
+      "answer": "Yes",
+      "source": "concept",
+      "seen": 1
+    },
+    {
+      "q": "have you completed yours masters?",
+      "type": "radio",
+      "answer": "No",
+      "source": "concept",
+      "seen": 1
+    },
+    {
+      "q": "how many years of work experience do you have with databases?",
+      "type": "text",
+      "answer": "3",
+      "source": "user override (prefill was 1)",
+      "seen": 1
+    },
+    {
+      "q": "how many years of work experience do you have with software engineering practices?",
+      "type": "text",
+      "answer": "3",
+      "source": "user override",
+      "seen": 1
+    },
+    {
+      "q": "experience with azure devops, ci/cd, terraform, python... / big data... / agile (scrum, kanban) and jira",
+      "type": "radio",
+      "answer": "Yes",
+      "source": "user override: experience yes/no -> Yes",
+      "seen": 1
+    },
+    {
+      "q": "do you have experience in machine learning, deep learning, nlp, transformers, embeddings, and model evaluation?",
+      "type": "text (numeric!)",
+      "answer": "3",
+      "source": "user override; 'Yes' rejected",
+      "seen": 1
+    },
+    {
+      "q": "do you have experience hands-on experience building generative ai/llm applications?",
+      "type": "text (numeric!)",
+      "answer": "3",
+      "source": "user override; 'Yes' rejected",
+      "seen": 1
+    },
+    {
+      "q": "how many years of hands-on experience do you have with python and pytorch / in time-series modelling or forecasting?",
+      "type": "text",
+      "answer": "3",
+      "source": "user override",
+      "seen": 1
+    },
+    {
+      "q": "have you published any research papers in ai/ml or deep learning?",
+      "type": "radio",
+      "answer": "No",
+      "source": "facts (none on resume; not an 'experience' question)",
+      "seen": 1
+    },
+    {
+      "q": "what is your official notice period?",
+      "type": "text",
+      "answer": "15",
+      "source": "concept",
+      "seen": 1
+    },
+    {
+      "q": "please enter your notice period in days / current ctc in inr / expected ctc in inr",
+      "type": "text",
+      "answer": "15 / 480000 / 900000",
+      "source": "concept",
+      "seen": 1
+    },
+    {
+      "q": "please select your total years of professional experience: / total additional months of experience:",
+      "type": "select",
+      "answer": "3 years / 0 month",
+      "source": "facts",
+      "seen": 1
+    },
+    {
+      "q": "select your preferred work location",
+      "type": "radio",
+      "answer": "Delhi, Delhi, India",
+      "source": "facts.location",
+      "seen": 1
+    },
+    {
+      "q": "please enter your linkedin profile url",
+      "type": "text",
+      "answer": "https://www.linkedin.com/in/sarvesh-swami-10701e",
+      "source": "facts.links",
+      "seen": 1
+    },
+    {
+      "q": "are you comfortable working in an onsite setting?",
+      "type": "radio",
+      "answer": "Yes",
+      "source": "facts.work_modes_ok",
+      "seen": 1
+    }
+  ],
+  "concepts": [
+    {
+      "match": "(expected|expectation) + (salary|ctc|compensation|package) + month",
+      "answer": "75000"
+    },
+    {
+      "match": "(current|present|cctc) + (salary|ctc|compensation|package), 'current fixed'",
+      "answer": "480000 (use '4.8 LPA' if the field is free text and other answers use LPA)"
+    },
+    {
+      "match": "(expected|ectc) + (salary|ctc|compensation|package)",
+      "answer": "900000"
+    },
+    {
+      "match": "serving/servicing + notice",
+      "answer": "No (user: always No)"
+    },
+    {
+      "match": "notice period | how soon ... join | joining time | when can you join",
+      "answer": "15"
+    },
+    {
+      "match": "(staying|based|located|live|residing) + (delhi|ncr)",
+      "answer": "Yes"
+    },
+    {
+      "match": "comfortable commuting | willing to relocate | open to relocation",
+      "answer": "Yes"
+    },
+    {
+      "match": "(completed|have) + (master|masters|post graduation)",
+      "answer": "No"
+    },
+    {
+      "match": "legally authorized to work",
+      "answer": "Yes (India jobs only)"
+    },
+    {
+      "match": "require sponsorship | need visa",
+      "answer": "No"
+    },
+    {
+      "note": "Check order matters: monthly-expected before current before expected. Concepts are tried only after an exact bank miss."
+    }
+  ],
+  "flow": [
+    {
+      "step": "search_list",
+      "recognize": "job cards are buttons whose text contains title + company; 'Applied' text on card = already applied",
+      "action": "click card"
+    },
+    {
+      "step": "job_details",
+      "recognize": "button with aria-label 'Easy Apply to this job' (can take 1-5s to appear)",
+      "action": "click; if missing, job is applied or external-apply -> skip"
+    },
+    {
+      "step": "stale_toasts",
+      "recognize": "[role=alert] 'We couldn't submit your application. Please try again.' with an old timestamp (e.g. '4m') - lingers from earlier runs",
+      "action": "dismiss all [role=alert] toasts before each job so they aren't mistaken for a new failure"
+    },
+    {
+      "step": "form_pages",
+      "recognize": "<dialog> 'Apply to <Company>' with 'N/M pages'",
+      "action": "see page_patterns"
+    },
+    {
+      "step": "submit",
+      "recognize": "'Review your application' + 'Submit application' button",
+      "action": "click; confirm dialog leaves the Review state within ~7s, retry up to 3x"
+    },
+    {
+      "step": "post_submit",
+      "recognize": "any dialog/alert that appears after submit",
+      "action": "log heading/text/buttons, then close with Done / Not now / Skip / No thanks / Dismiss - never click profile-update actions"
+    },
+    {
+      "step": "verify",
+      "recognize": "job card text now contains 'Applied' (match by title AND company - two Deloitte cards existed)",
+      "action": "record result"
+    }
+  ],
+  "popups_seen": [
+    {
+      "stage": "pre-form + post-submit",
+      "type": "toast [role=alert]",
+      "text": "We couldn't submit your application. Please try again.",
+      "buttons": [
+        "Dismiss"
+      ],
+      "meaning": "usually stale from an earlier attempt; application still went through (verified 'Applied')"
+    },
+    {
+      "stage": "post-submit",
+      "type": "dialog",
+      "text": "'Apply to <Company>' shell with no form content after submit (run 1)",
+      "buttons": [
+        "Dismiss"
+      ],
+      "meaning": "confirmation state; close it"
+    },
+    {
+      "stage": "post-submit - HOW TO FIND IT",
+      "type": "shadow DOM",
+      "text": "The 'application sent' modal is rendered inside the shadow root of div#interop-outlet. document.querySelector() cannot see it; use document.getElementById('interop-outlet').shadowRoot. Appears 0.6-2.4s after Submit.",
+      "buttons": [
+        "Not now",
+        "Update profile"
+      ],
+      "action": "click 'Not now' inside the shadow root; verified closed (runs 17-20)"
+    },
+    {
+      "stage": "post-submit (almost every job)",
+      "type": "modal",
+      "text": "Your application was sent to <Company>! / Turn your resume into a profile that recruiters notice",
+      "buttons": [
+        "X (close)",
+        "Not now",
+        "Update profile"
+      ],
+      "action": "click 'Not now' (fallback: the X close button). NEVER click 'Update profile'.",
+      "recognize": "text 'Your application was sent to' - match by text, not by dialog/role selectors (missed by the role-based logger in runs 11-15; source: user screenshot)"
+    }
+  ],
+  "rules": [
+    {
+      "pattern": "how many years of (work )?experience do you have (with|in) <skill>",
+      "answer": "facts.skill_years[<skill>] if the skill is listed (normalized LinkedIn skill names), else MISS"
+    }
+  ],
+  "page_patterns": [
+    {
+      "page": "contact_info",
+      "marker": "'Contact info' heading, page 1/N",
+      "fields": "email select, phone country code select, mobile phone (all prefilled)",
+      "action": "click 'Next'"
+    },
+    {
+      "page": "resume",
+      "marker": "'Resume*' heading",
+      "fields": "radio list of saved resumes; top one (Sarvesh-1.pdf, 12/5/2026) preselected",
+      "action": "verify Sarvesh-1.pdf selected, click 'Next'"
+    },
+    {
+      "page": "additional_questions",
+      "marker": "'Additional Questions' heading",
+      "fields": "variable; each field wrapped in div[componentkey^='easyApplyFieldFocus']",
+      "action": "fill from bank, click 'Next' or 'Review'"
+    },
+    {
+      "page": "review",
+      "marker": "'Review your application', page N/N",
+      "fields": "'follow company' checkbox (checked by default)",
+      "action": "click 'Submit application'"
+    },
+    {
+      "page": "single_page_form",
+      "marker": "no 'N/M pages'; contact + resume + 'Submit application' on one screen",
+      "action": "verify resume, click 'Submit application' directly"
+    }
+  ],
+  "dom_notes": [
+    "Modal is a <dialog> element (no role=dialog).",
+    "Each question is a div with componentkey starting 'easyApplyFieldFocus'.",
+    "Question text is in the first <p> (text inputs also have a char-counter <p> like '1/20' to skip); radio inputs carry the question in aria-label.",
+    "Radio option text (Yes/No) is NOT in the <label> (empty); it's in a sibling <p> inside the option wrapper.",
+    "Text inputs need native value setter + input/change events (React).",
+    "LinkedIn prefills answers given before - treat as user-sourced but log them."
+  ],
+  "run_log": [
+    {
+      "n": 1,
+      "job": "AI Engineer",
+      "company": "Real Time Data Services",
+      "location": "Gurugram (On-site)",
+      "pages": 4,
+      "questions": 4,
+      "bank_hits": 0,
+      "prefilled": 3,
+      "from_facts": 1,
+      "asked_user": 0,
+      "screenshots": 0,
+      "result": "submitted"
+    },
+    {
+      "n": 2,
+      "job": "Machine Learning Engineer",
+      "company": "Gabeo.ai",
+      "location": "Delhi (Remote)",
+      "pages": 5,
+      "questions": 4,
+      "bank_hits": 0,
+      "prefilled": 0,
+      "from_facts": 4,
+      "asked_user": 0,
+      "screenshots": 0,
+      "result": "submitted"
+    },
+    {
+      "n": 3,
+      "job": "GenAI Developer",
+      "company": "Allime Tech Solutions",
+      "location": "Gurugram (On-site)",
+      "pages": 5,
+      "questions": 0,
+      "bank_hits": 0,
+      "prefilled": 0,
+      "from_facts": 0,
+      "asked_user": 0,
+      "screenshots": 0,
+      "result": "submitted",
+      "note": "pages were 'Work experience' + 'Education' pulled from LinkedIn profile; first JS submit click didn't register, retried by ref"
+    },
+    {
+      "n": 4,
+      "job": "Machine Learning Engineer",
+      "company": "TP",
+      "location": "Gurugram (Remote)",
+      "pages": 4,
+      "questions": 3,
+      "bank_hits": 0,
+      "prefilled": 2,
+      "from_facts": 3,
+      "asked_user": 0,
+      "screenshots": 0,
+      "result": "submitted"
+    },
+    {
+      "n": 5,
+      "job": "AI Engineer",
+      "company": "Sutra.AI",
+      "location": "Greater Delhi (Remote)",
+      "pages": 4,
+      "questions": 4,
+      "bank_hits": 1,
+      "prefilled": 0,
+      "from_facts": 3,
+      "asked_user": 0,
+      "screenshots": 0,
+      "result": "submitted",
+      "note": "CTC/notice wording differed from seeded bank entries (near match) -> resolved from facts, saved new wording"
+    },
+    {
+      "n": 6,
+      "job": "AI Engineer - Agentic AI & Automation",
+      "company": "LUXASIA",
+      "location": "Delhi (Hybrid)",
+      "pages": 4,
+      "questions": 4,
+      "bank_hits": 0,
+      "prefilled": 0,
+      "from_facts": 3,
+      "asked_user": 1,
+      "screenshots": 0,
+      "result": "submitted",
+      "note": "asked user about 1-10 self-rating -> rule: highest/near-highest"
+    },
+    {
+      "n": 7,
+      "job": "Sr. AI Engineer",
+      "company": "Jitterbit",
+      "location": "New Delhi (Remote)",
+      "pages": 7,
+      "questions": 11,
+      "bank_hits": 0,
+      "prefilled": 0,
+      "from_facts": 9,
+      "asked_user": 2,
+      "screenshots": 0,
+      "result": "submitted",
+      "note": "new field types: range dropdown (needed range rule), long textarea (no aria-label), consent checkbox. Asked user: serving notice, consent."
+    },
+    {
+      "n": 8,
+      "job": "AI Automation Engineer",
+      "company": "JoVE",
+      "location": "Gurugram (Remote)",
+      "pages": 4,
+      "questions": 3,
+      "bank_hits": 1,
+      "prefilled": 0,
+      "from_facts": 2,
+      "asked_user": 0,
+      "screenshots": 0,
+      "result": "submitted",
+      "note": "componentkey wrappers were empty for textareas -> switched to iterating inputs directly and reading aria-label"
+    },
+    {
+      "n": 9,
+      "job": "Senior AI Integration Developer",
+      "company": "Wedding Affair",
+      "location": "Gurugram (On-site)",
+      "pages": 4,
+      "questions": 1,
+      "bank_hits": 1,
+      "prefilled": 0,
+      "from_facts": 0,
+      "asked_user": 0,
+      "screenshots": 0,
+      "result": "submitted",
+      "note": "fully automatic, zero input"
+    },
+    {
+      "n": 10,
+      "job": "Forward Deployed Engineer (Voice AI / Telephony)",
+      "company": "Blue Machines AI",
+      "location": "Delhi (Hybrid)",
+      "pages": 6,
+      "questions": 7,
+      "bank_hits": 0,
+      "prefilled": 0,
+      "from_facts": 7,
+      "asked_user": 0,
+      "screenshots": 0,
+      "result": "submitted",
+      "note": "resume page had required Summary + Headline fields; runner looped until fixed"
+    },
+    {
+      "n": 11,
+      "job": "Machine Learning Specialist",
+      "company": "Vellstone",
+      "location": "Gurugram (Remote)",
+      "pages": 3,
+      "questions": 0,
+      "auto": 0,
+      "from_facts": 0,
+      "asked_user": 0,
+      "screenshots": 0,
+      "result": "submitted",
+      "note": "no questions; fully automatic"
+    },
+    {
+      "n": 12,
+      "job": "Senior Gen AI Engineer",
+      "company": "Deloitte",
+      "location": "Gurugram (Hybrid)",
+      "pages": 4,
+      "questions": 3,
+      "auto": 1,
+      "from_facts": 2,
+      "asked_user": 0,
+      "screenshots": 0,
+      "result": "submitted",
+      "note": "Spring Framework/Boot -> 0"
+    },
+    {
+      "n": 13,
+      "job": "Sr AI Engineer/ Analyst (Deputy Manager)",
+      "company": "Axis Max Life Insurance",
+      "location": "Gurugram (Hybrid)",
+      "pages": 4,
+      "questions": 6,
+      "auto": 6,
+      "from_facts": 0,
+      "asked_user": 0,
+      "screenshots": 0,
+      "result": "submitted",
+      "note": "concept layer added mid-job; all 6 then resolved automatically"
+    },
+    {
+      "n": 14,
+      "job": "Sr. AI/ML Engineer",
+      "company": "Dailoqa",
+      "location": "Dadri (Hybrid)",
+      "pages": 6,
+      "questions": 11,
+      "auto": 0,
+      "from_facts": 4,
+      "left_blank_optional": 7,
+      "asked_user": 0,
+      "screenshots": 0,
+      "result": "submitted",
+      "note": "ATS-style address/social fields; only LinkedIn URL required"
+    },
+    {
+      "n": 15,
+      "job": "Artificial Intelligence Specialist",
+      "company": "PwC India",
+      "location": "Delhi (On-site)",
+      "pages": 4,
+      "questions": 3,
+      "auto": 2,
+      "prefilled_kept": 1,
+      "asked_user": 0,
+      "screenshots": 0,
+      "result": "submitted"
+    },
+    {
+      "n": 16,
+      "job": "Python AI Developer",
+      "company": "EliteRecruitments",
+      "location": "Gurugram (On-site)",
+      "pages": 3,
+      "questions": 0,
+      "auto": 0,
+      "asked_user": 0,
+      "result": "submitted",
+      "note": "no questions"
+    },
+    {
+      "n": 17,
+      "job": "Sr. AI Engineer",
+      "company": "Trademo",
+      "location": "Gurugram (On-site)",
+      "pages": 4,
+      "questions": 3,
+      "auto": 3,
+      "asked_user": 0,
+      "result": "submitted",
+      "note": "'9 LPA' rejected as Invalid input -> numeric salaries; runner looped on stuck page -> added STUCK detection; JS submit failed, clicked via ref; found the sent-popup in shadow DOM"
+    },
+    {
+      "n": 18,
+      "job": "Artificial Intelligence Engineer",
+      "company": "EXL",
+      "location": "Gurugram (On-site)",
+      "pages": 4,
+      "questions": 3,
+      "auto": 2,
+      "from_facts": 1,
+      "asked_user": 0,
+      "result": "submitted",
+      "popup": "closed with Not now"
+    },
+    {
+      "n": 19,
+      "job": "Artificial Intelligence Engineer",
+      "company": "FinThrive",
+      "location": "Gurugram (Remote)",
+      "pages": 4,
+      "questions": 7,
+      "auto": 2,
+      "asked_user": 1,
+      "result": "submitted",
+      "popup": "closed with Not now",
+      "note": "user set override rules for experience yes/no and years"
+    },
+    {
+      "n": 20,
+      "job": "Generative AI Engineer (3-6 Years)",
+      "company": "KPMG India",
+      "location": "New Delhi (On-site)",
+      "pages": 4,
+      "questions": 2,
+      "auto": 2,
+      "asked_user": 0,
+      "result": "submitted",
+      "popup": "Not now",
+      "note": "'Do you have experience...' was a NUMERIC text field: 'Yes' -> Invalid input -> auto-retry with '3' worked"
+    },
+    {
+      "n": 21,
+      "job": "Generative AI Engineer",
+      "company": "Xceedance",
+      "location": "Gurugram (Hybrid)",
+      "pages": 4,
+      "questions": 1,
+      "auto": 1,
+      "asked_user": 0,
+      "result": "submitted",
+      "popup": "Not now",
+      "note": "fully automatic"
+    },
+    {
+      "n": 22,
+      "job": "Specialist - AI Engineer",
+      "company": "Golden Opportunities",
+      "location": "Gurugram",
+      "pages": 1,
+      "questions": 0,
+      "auto": 0,
+      "asked_user": 0,
+      "result": "submitted",
+      "popup": "Not now",
+      "note": "NEW layout: single page (contact + resume + 'Submit application', no 'N/M pages', no Next/Review)"
+    },
+    {
+      "n": 23,
+      "job": "Senior AI ML Engineer (Python, PyTorch, Time Series)",
+      "company": "Talentoj",
+      "location": "Gurugram (Hybrid)",
+      "pages": 4,
+      "questions": 4,
+      "auto": 2,
+      "from_facts": 1,
+      "asked_user": 0,
+      "result": "submitted",
+      "popup": "Not now",
+      "note": "'how many years of hands-on experience...' wording -> widened years rule; research papers -> No (none on resume)"
+    },
+    {
+      "n": 24,
+      "job": "Deep Learning Research Engineer - Medical Imaging",
+      "company": "Arohana Tech Solutions",
+      "location": "Gurugram",
+      "pages": 5,
+      "questions": 7,
+      "auto": 3,
+      "from_facts": 4,
+      "asked_user": 0,
+      "result": "submitted",
+      "popup": "Not now",
+      "note": "years/months as dropdowns ('3 years' / '0 month'), preferred location radio, LinkedIn URL text"
+    },
+    {
+      "n": 25,
+      "job": "Model Developer",
+      "company": "Anaptyss",
+      "location": "Gurugram (On-site)",
+      "pages": 5,
+      "questions": 3,
+      "auto": 2,
+      "from_facts": 1,
+      "asked_user": 0,
+      "result": "submitted",
+      "popup": "Not now"
+    }
+  ],
+  "stats": {
+    "jobs_applied": 25,
+    "run1_jobs_1_10": {
+      "questions": 41,
+      "auto": 4,
+      "auto_rate": "10%",
+      "asked_user": 3
+    },
+    "run2_jobs_11_15": {
+      "questions": 23,
+      "auto": 9,
+      "auto_rate": "39% (Axis job alone 100% after concepts)",
+      "left_blank_optional": 7,
+      "asked_user": 0
+    },
+    "screenshots": 0,
+    "fully_automatic_jobs": [
+      "Wedding Affair",
+      "Vellstone",
+      "Axis Max Life (after concepts)"
+    ],
+    "run3_jobs_16_25": {
+      "questions": 30,
+      "auto": 17,
+      "auto_rate": "57%",
+      "from_facts": 7,
+      "asked_user": 1,
+      "sent_popup_closed": "9/9 (Not now)",
+      "fully_automatic_jobs": [
+        "EliteRecruitments",
+        "Xceedance",
+        "Golden Opportunities",
+        "Trademo (after numeric fix)"
+      ]
+    }
+  },
+  "issues_to_fix_in_script": [
+    "Exact-text matching misses reworded questions (CTC asked 6 different ways). Add a small synonym layer (cctc/current ctc/current salary/current fixed salary -> current_ctc) with answer formats (rupees vs LPA vs monthly).",
+    "Detect field type per input, not per componentkey wrapper.",
+    "Handle range dropdowns (1-3 / 3-5 years) via numeric range rule.",
+    "Stop if a page doesn't advance after Next (was an infinite loop on a required Summary field).",
+    "Submit click sometimes doesn't register first time - retry and confirm the dialog left 'Review'.",
+    "LinkedIn profile still shows Crenovent as current job - update profile (shown on Work experience pages).",
+    "Sent-popup lives in shadow DOM of div#interop-outlet - search there.",
+    "Text inputs may be numeric even for yes/no-style questions: on 'Invalid input' retry with a number.",
+    "Detect 'STUCK' (page unchanged after Next + error text) and stop instead of looping.",
+    "Long JS calls (>~15s) can time out in the browser tool - split submit+popup from form filling.",
+    "Concept order matters: specific dropdown answers ('3 years') must win over the generic years rule ('3')."
+  ]
+}
