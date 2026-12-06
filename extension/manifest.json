@@ -1,13 +1,52 @@
 {
   "manifest_version": 3,
   "name": "Easy Apply Copilot",
-  "version": "0.1.6",
-  "description": "Fills LinkedIn Easy Apply forms from your answer bank. Start it with LEA.start() in the console or ask Claude.",
+  "version": "0.5.0",
+  "description": "Applies to LinkedIn Easy Apply jobs from your knowledge bank. Click the toolbar icon to open the control panel.",
+  "permissions": [
+    "storage",
+    "notifications",
+    "tabs"
+  ],
+  "host_permissions": [
+    "https://www.linkedin.com/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_title": "Easy Apply Copilot - control panel",
+    "default_icon": {
+      "16": "icon16.png",
+      "48": "icon48.png",
+      "128": "icon128.png"
+    }
+  },
+  "icons": {
+    "16": "icon16.png",
+    "48": "icon48.png",
+    "128": "icon128.png"
+  },
   "content_scripts": [
     {
-      "matches": ["https://www.linkedin.com/*"],
-      "js": ["config.js", "brain.js"],
+      "matches": [
+        "https://www.linkedin.com/*"
+      ],
+      "js": [
+        "config.js",
+        "profile-merge.js",
+        "brain.js"
+      ],
       "world": "MAIN",
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://www.linkedin.com/*"
+      ],
+      "js": [
+        "bridge.js"
+      ],
       "run_at": "document_idle"
     }
   ]

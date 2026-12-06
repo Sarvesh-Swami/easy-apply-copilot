@@ -24,11 +24,12 @@ node_modules/
 Thumbs.db
 desktop.ini
 
-# --- personal data ---
-# These files contain your phone, email, address, salary and answers.
-# Uncomment them before pushing this project to a public repository.
-# kb/bank.json
-# kb/learned.json
-# kb/job_apply_kb.json
-# kb/build_config.py
-# extension/config.js
+# --- personal data (never commit) ---
+# Each person's profile, answers and rules (made by onboard.bat)
+extension/profiles/
+# Answers typed during runs, waiting to be added to the knowledge bank
+kb/update_question_bank.md
+# Old single-user data files (kept on your PC only)
+kb/bank.json
+kb/learned.json
+kb/job_apply_kb.json

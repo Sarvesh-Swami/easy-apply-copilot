@@ -1,4 +1,4 @@
-"""Builds extension/config.js from kb/bank.json + kb/learned.json (if present) + the rules below.
+"""Builds extension/config.js (generic rules + settings, no personal data) from the rules below.
 Run:  python kb/build_config.py
 """
 import json, os, re
@@ -6,97 +6,89 @@ import json, os, re
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 K = lambda *p: os.path.join(ROOT, *p)
 
+# Generic defaults only - every person's own data lives in extension/profiles/<id>.json
+# (made by onboard.bat, never committed). "policy" holds how to answer recurring yes/no
+# style questions; an empty policy value means "don't auto-answer, ask me".
 FACTS = {
-    "name": "Sarvesh Swami", "first_name": "Sarvesh", "last_name": "Swami",
-    "email": "sarveshswami10701@gmail.com", "phone": "8290323758",
-    "title": "AI Engineer", "company": "Maaze",
-    "years": "3", "notice_days": "15",
-    "current_ctc": "480000", "expected_ctc": "900000", "expected_monthly": "75000",
-    "resume_file": "Sarvesh-1.pdf",
-    "dob": {"y": 2001, "m": 7, "d": 10},
-    "address": {"street": "N34, Uttam Nagar East", "city": "Delhi", "state": "Delhi",
-                "postal": "110059", "country": "India"},
-    "links": {"linkedin": "https://www.linkedin.com/in/sarvesh-swami-10701e",
-              "github": "https://github.com/Sarvesh-Swami", "portfolio": "https://sarveshh.me/",
-              "x": "https://x.com/dev_sarvi"},
-    "headline": "AI Engineer | RAG, LLM Orchestration, Agentic & Real-time AI",
-    "summary": ("AI Engineer building production RAG systems, LLM orchestration platforms, and real-time "
-                "distributed AI applications. Built a real-time AI meeting assistant for Teams, Meet and Zoom "
-                "(150+ daily users, 92% satisfaction), an intent-routing orchestrator across rule-based, ML and LLM "
-                "pipelines (+28% accuracy, -30% inference cost), and a fleet-operations chatbot that cut manual "
-                "lookup time 40%. Hands-on with Python, FastAPI, Node.js, OpenAI/Azure OpenAI, AWS Bedrock, "
-                "LangGraph, WebSockets, Twilio Voice and Docker/Kubernetes."),
-    "project": ("At Maaze (AI Engineer, Mar 2026 - present) I built a fleet-operations AI chatbot that answers "
-                "natural-language questions about drivers, trucks, fleets, insurance and business data. My role: I "
-                "built it end to end - the LLM and retrieval (RAG) pipeline over the company's operational data and "
-                "the backend service. The main challenge was getting accurate, grounded answers from scattered "
-                "business data that previously had to be looked up manually. Outcome: manual lookup time dropped by "
-                "40%. In the same role I also built a vision-based collision detection system (94% accuracy), a CCTV "
-                "person re-identification system using YOLO and BoxMOT (90% re-ID accuracy across cameras), and a "
-                "collision prediction model on g-sensor, GPS and speed data (92% accuracy)."),
-    "skills": ("Python, TypeScript, SQL, LLMs (OpenAI/Azure OpenAI, AWS Bedrock), RAG, Agentic AI, LangGraph, "
-               "Embeddings, Pinecone, Knowledge Graphs, Prompt Engineering, PyTorch, TensorFlow, NLP, Computer Vision "
-               "(YOLO, BoxMOT), FastAPI, Node.js, Docker, Kubernetes, CI/CD, MLOps, PostgreSQL, Redis, AWS, Azure"),
+    "name": "", "first_name": "", "last_name": "", "email": "", "phone": "",
+    "title": "", "company": "", "years": "", "notice_days": "",
+    "current_ctc": "", "expected_ctc": "", "expected_monthly": "",
+    "gender": "", "salutation": "", "employed": "Yes", "bachelors": "Yes", "masters": "No", "publications": "No",
+    "dob": {"y": 0, "m": 0, "d": 0},
+    "address": {"street": "", "city": "", "state": "", "postal": "", "country": ""},
+    "links": {"linkedin": "", "github": "", "portfolio": "", "x": ""},
+    "headline": "", "summary": "", "project": "", "skills": "",
+    "policy": {
+        "experience": "Yes", "willing": "Yes", "self_rating": "9", "level": "@HIGHEST",
+        "serving_notice": "No", "join_within": "Yes", "start_now": "No", "relocate": "Yes",
+        "authorized": "Yes", "sponsorship": "No", "passport": "Yes", "english": "Professional|Fluent|Advanced",
+        "background": "Yes", "awkward": "No", "diversity": "@DECLINE", "hear": "LinkedIn",
+    },
 }
 
 # Ordered: first match wins. Patterns run on the normalized question (lowercase, no * or ?).
 # Special answers: @HIGHEST (best option), @DECLINE (prefer-not-to-say option), @DOB, @SUMMARY,
 # @PROJECT, @SKILLS, @HEADLINE, @SKIP (leave blank on purpose).
 CONCEPTS = [
-    ["job_title_short", r"^(current )?job title:?$|^designation:?$", "AI Engineer"],
-    ["relative_employee", r"(friend|family|relative).*(current )?employee|related to (any|an) employee", "No"],
-    ["side_business", r"directorship|side business(es)?|running any (side )?business", "No"],
-    ["project_yn", r"^(have you|did you|do you have).*(completed|delivered|led|developed|designed|created|handled|managed|shipped).*(project|pipeline|system|model|application|solution)", "Yes"],
-    ["did_yn", r"^(have you|did you|do you have experience)\b.*(trained|fine-?tuned|built|used|worked|implemented|deployed|developed|created|integrated|led|managed|shipped|designed|written|wrote|optimi[sz]ed|done|performed|handled|contributed)", "Yes"],
-    ["comfortable_yn", r"^are you (comfortable|willing|open|able|ready|okay|ok) (to|with|for|discussing|working|in)", "Yes"],
-    ["years_select_total", r"select your total years of (professional )?experience", "3 years"],
+    ["prev_company", r"(worked|employed|interviewed|appeared for an? interview).{0,40}(with|for|at|in) .{0,60}(this company|the company|any .{0,20}location|pvt|ltd|limited|inc\b|associate|subsidiary)|ex-?employee|previously (worked|employed|applied|interviewed)|employee id|in the last \d+ days.{0,30}interview", "@F:policy.awkward"],
+    ["criminal", r"convicted|criminal (offen[cs]e|record|case)|pending (legal|litigation|court)", "@F:policy.awkward"],
+    ["health_leave", r"physical ailment|state of health|medical (leave|condition)|health condition", "@F:policy.awkward"],
+    ["passport", r"(valid|have an?) (indian )?passport", "@F:policy.passport"],
+    ["job_title_short", r"^(current )?job title:?$|^designation:?$", "@F:title"],
+    ["relative_employee", r"(friend|family|relative).*(current )?employee|related to (any|an) employee", "@F:policy.awkward"],
+    ["side_business", r"directorship|side business(es)?|running any (side )?business", "@F:policy.awkward"],
+    ["project_yn", r"^(have you|did you|do you have).*(completed|delivered|led|developed|designed|created|handled|managed|shipped).*(project|pipeline|system|model|application|solution)", "@F:policy.experience"],
+    ["did_yn", r"^(have you|did you|do you have experience)\b.*(trained|fine-?tuned|built|used|worked|implemented|deployed|developed|created|integrated|led|managed|shipped|designed|written|wrote|optimi[sz]ed|done|performed|handled|contributed)", "@F:policy.experience"],
+    ["comfortable_yn", r"^are you (comfortable|willing|open|able|ready|okay|ok) (to|with|for|discussing|working|in)", "@F:policy.willing"],
+    ["years_select_total", r"select your total years of (professional )?experience", "@F:years"],
     ["months_extra", r"additional months of experience", "0 month"],
-    ["years", r"^how many years|years of (work |hands-on |relevant |professional )?experience|^total (years of )?experience|^(total |relevant )?experience \(in years\)|^how much experience", "3"],
-    ["salary_month", r"(expected|expectation).*(salary|ctc|compensation|package|pay).*month|month.*(expected|expectation).*(salary|ctc)", "75000"],
-    ["salary_current", r"(current|present|existing|cctc|last drawn).*(salary|ctc|compensation|package|pay)|^what('s| is) your cctc|current fixed", "480000"],
-    ["salary_expected", r"(expected|expectation|ectc|desired).*(salary|ctc|compensation|package|pay)|^what('s| is) your ectc|salary expectation", "900000"],
-    ["serving_notice", r"serv(ing|icing).*notice|on notice period", "No"],
-    ["start_now", r"start immediately|join immediately|immediate joiner", "No"],
-    ["notice", r"notice period|how soon.*join|joining time|when can you (join|start)|earliest.*(join|start)", "15"],
-    ["delhi", r"(staying|based|located|living|reside|residing|live).*(delhi|ncr)|(delhi|ncr).*(based|resident)", "Yes"],
-    ["relocate", r"comfortable (for|with) (the )?work location|comfortable commuting|commut|relocat|comfortable (working )?(in )?(an )?(onsite|on-site|hybrid|remote|office)|work from (the )?office|willing to work (onsite|on-site|from office|hybrid)|open to (onsite|hybrid|remote)", "Yes"],
-    ["masters", r"(completed|have|hold|pursued).*(master|masters|post.?graduat|mca|m\.?tech|mba|ph\.?d)", "No"],
-    ["bachelors", r"(completed|have|hold).*(bachelor|graduat|undergrad|degree)", "Yes"],
-    ["authorized", r"legally authori[sz]ed|authori[sz]ed to work|work authori[sz]ation|eligible to work", "Yes"],
-    ["sponsorship", r"sponsorship|require.*visa|need.*visa", "No"],
-    ["english", r"proficiency in english|english (proficiency|level|fluency)", "Professional"],
-    ["self_rating", r"scale (of )?1.?(-|to).?10|rate yourself|out of 10|on a scale", "9"],
-    ["level_select", r"experience level|proficiency level|level of (expertise|proficiency)|skill level", "@HIGHEST"],
-    ["publications", r"published.*(paper|research|publication)", "No"],
-    ["experience_yn", r"^(do you have|have you|are you|did you).*(experience|experienced|worked|work with|hands-on|familiar|exposure|knowledge|used|built|implemented|deployed)|^experience (with|in)|familiarity with", "Yes"],
-    ["drug_bg", r"drug test|background (check|verification)|18 years|over 18|age of 18", "Yes"],
-    ["employed", r"currently employed|currently working", "Yes"],
-    ["gender", r"gender|^sex$", "Male"],
-    ["salutation", r"salutation|^title$|^prefix$", "Mr."],
+    ["years", r"^how many years|years of (work |hands-on |relevant |professional )?experience|^total (years of )?experience|^(total |relevant )?experience \(in years\)|^how much experience", "@F:years"],
+    ["salary_month", r"(expected|expectation).*(salary|ctc|compensation|package|pay).*month|month.*(expected|expectation).*(salary|ctc)", "@F:expected_monthly"],
+    ["salary_current", r"(current|present|existing|cctc|last drawn).*(salary|ctc|compensation|package|pay)|^what('s| is) your cctc|current fixed|^what('s| is) your (annual |yearly )?(salary|ctc|compensation|package)( per annum| \\(.*\\))?$|^(annual )?(salary|ctc)( per annum)?$", "@F:current_ctc"],
+    ["salary_expected", r"(expected|expectation|ectc|desired).*(salary|ctc|compensation|package|pay)|^what('s| is) your ectc|salary expectation", "@F:expected_ctc"],
+    ["serving_notice", r"serv(ing|icing).*notice|on notice period", "@F:policy.serving_notice"],
+    ["join_within", r"(join|start|joining).{0,30}within (1[5-9]|[2-9]\d|\d{3}) days|(join|start|joining).{0,30}within ([3-9]|\d{2}) weeks|(join|start|joining).{0,30}within \d+ months?", "@F:policy.join_within"],
+    ["start_now", r"start immediately|join immediately|immediate joiner", "@F:policy.start_now"],
+    ["notice", r"notice period|how soon.*join|joining time|when can you (join|start)|earliest.*(join|start)|start date|availability to (join|start)|available to (join|start)", "@F:notice_days"],
+    ["relocate", r"comfortable (for|with) (the )?work location|comfortable commuting|commut|relocat|comfortable (working )?(in )?(an )?(onsite|on-site|hybrid|remote|office)|work from (the )?office|willing to work (onsite|on-site|from office|hybrid)|open to (onsite|hybrid|remote)", "@F:policy.relocate"],
+    ["masters", r"(completed|have|hold|pursued).*(master|masters|post.?graduat|mca|m\.?tech|mba|ph\.?d)", "@F:masters"],
+    ["bachelors", r"(completed|have|hold).*(bachelor|graduat|undergrad|degree)", "@F:bachelors"],
+    ["authorized", r"legally authori[sz]ed|authori[sz]ed to work|work authori[sz]ation|eligible to work|working rights|right to work|work permit for", "@F:policy.authorized"],
+    ["sponsorship", r"sponsorship|require.*visa|need.*visa", "@F:policy.sponsorship"],
+    ["english", r"proficiency in english|english (proficiency|level|fluency)|level of (spoken|written|spoken and written|written and spoken) english", "@F:policy.english"],
+    ["self_rating", r"scale (of )?1.?(-|to).?10|rate yourself|out of 10|on a scale", "@F:policy.self_rating"],
+    ["level_select", r"experience level|proficiency level|level of (expertise|proficiency)|skill level", "@F:policy.level"],
+    ["publications", r"published.*(paper|research|publication)", "@F:publications"],
+    ["experience_yn", r"^(do you have|have you|are you|did you).*(experience|experienced|worked|work with|hands-on|familiar|exposure|knowledge|used|built|implemented|deployed)|^experience (with|in)|familiarity with", "@F:policy.experience"],
+    ["drug_bg", r"drug test|background (check|verification)|18 years|over 18|age of 18", "@F:policy.background"],
+    ["employed", r"currently employed|currently working", "@F:employed"],
+    ["gender", r"gender|^sex$", "@F:gender"],
+    ["salutation", r"salutation|^title$|^prefix$", "@F:salutation"],
     ["dob", r"date of birth|birth ?date|^dob$", "@DOB"],
-    ["diversity", r"disabilit|veteran|ethnic|race|caste|religion|sexual orientation|pronoun", "@DECLINE"],
-    ["street", r"^(street|street address|address( line)?( 1)?|address|residential address|current address)$", FACTS["address"]["street"]],
-    ["postal", r"postal|pin ?code|zip", FACTS["address"]["postal"]],
-    ["state", r"^(province|state|state/province|region|state or province)$", FACTS["address"]["state"]],
-    ["city", r"^city$|current city|city of residence|^location( \(city\))?$|current location", FACTS["address"]["city"]],
-    ["country", r"^country$|country of residence", FACTS["address"]["country"]],
-    ["linkedin", r"linkedin", FACTS["links"]["linkedin"]],
-    ["github", r"github", FACTS["links"]["github"]],
-    ["portfolio", r"portfolio|personal website|^website|blog", FACTS["links"]["portfolio"]],
-    ["x", r"twitter|^x\b|\(formerly twitter\)", FACTS["links"]["x"]],
+    ["diversity", r"disabilit|veteran|ethnic|race|caste|religion|sexual orientation|pronoun", "@F:policy.diversity"],
+    ["street", r"^(street|street address|address( line)?( 1)?|address|residential address|current address)$", "@F:address.street"],
+    ["postal", r"postal|pin ?code|zip", "@F:address.postal"],
+    ["state", r"^(province|state|state/province|region|state or province)$", "@F:address.state"],
+    ["city", r"^city$|current city|city of residence|^location( \(city\))?$|current location", "@F:address.city"],
+    ["country", r"^country$|country of residence", "@F:address.country"],
+    ["linkedin", r"linkedin", "@F:links.linkedin"],
+    ["github", r"github", "@F:links.github"],
+    ["portfolio", r"portfolio|personal website|^website|blog", "@F:links.portfolio"],
+    ["x", r"twitter|^x\b|\(formerly twitter\)", "@F:links.x"],
     ["facebook", r"facebook|instagram", "NA"],
-    ["cur_title", r"current (job )?title|current designation|^designation$|current role", FACTS["title"]],
-    ["cur_company", r"current (company|employer|organi[sz]ation)", FACTS["company"]],
-    ["first_name", r"^first name$", FACTS["first_name"]],
-    ["last_name", r"^last name$|^surname$", FACTS["last_name"]],
-    ["phone", r"phone|mobile", FACTS["phone"]],
-    ["email", r"e-?mail", FACTS["email"]],
+    ["cur_title", r"current (job )?title|current designation|^designation$|current role", "@F:title"],
+    ["cur_company", r"current (company|employer|organi[sz]ation)", "@F:company"],
+    ["middle_name", r"^middle name|middle initial", "@SKIP"],
+    ["first_name", r"^first name$", "@F:first_name"],
+    ["last_name", r"^last name$|^surname$", "@F:last_name"],
+    ["phone", r"phone|mobile", "@F:phone"],
+    ["email", r"e-?mail", "@F:email"],
     ["headline", r"^headline$", "@HEADLINE"],
     ["summary", r"^summary$|about (yourself|you)|introduce yourself|cover letter", "@SUMMARY"],
     ["project", r"describe .*project|tell us about .*project|recent project", "@PROJECT"],
     ["why", r"why (do you want|are you interested|should we hire)|what makes you", "@SUMMARY"],
     ["skills", r"^skill ?set$|^key skills$|list your skills", "@SKILLS"],
-    ["hear", r"how did you hear|where did you (hear|find)|referral source|source of (this )?application", "LinkedIn"],
+    ["hear", r"how did you hear|where did you (hear|find)|referral source|source of (this )?application", "@F:policy.hear"],
 ]
 
 FILTERS = {
@@ -110,23 +102,22 @@ TIMING = {  # milliseconds
 }
 
 def main():
-    bank = json.load(open(K('kb', 'bank.json'), encoding='utf-8'))
-    lp = K('kb', 'learned.json')
-    if os.path.exists(lp):
-        bank.update(json.load(open(lp, encoding='utf-8')))
     for _, rx, _a in CONCEPTS:
         re.compile(rx)
-    cfg = {"version": 1, "facts": FACTS, "bank": bank, "concepts": CONCEPTS, "filters": FILTERS,
-           "timing": TIMING, "maxJobsPerRun": 20, "dailyCap": 40, "fillOptional": True, "pasteOver": 90, "autoSubmit": True,
-           "input": "auto", "onHelpTimeout": "skip_job",
+    cfg = {"version": 2, "facts": FACTS, "bank": {}, "concepts": CONCEPTS, "filters": FILTERS,
+           "timing": TIMING, "maxJobsPerRun": 20, "dailyCap": 40, "fillOptional": True, "pasteOver": 90, "maxTries": 2, "helper": "claude",
+           "search": {"keywords": "AI Engineer", "location": "India", "sort": "DD", "posted": "", "workplace": ""}, "autoSubmit": True,
+           "input": "real", "onHelpTimeout": "skip_job",
            "popups": [
                {"id": "sent", "match": "Your application was sent to", "click": ["Not now", "Dismiss", "Done"], "where": "shadow"},
                {"id": "discard_confirm", "match": "Save this application", "click": ["Discard"], "where": "any"},
                {"id": "stale_toast", "match": "couldn.t submit your application", "click": ["Dismiss"], "where": "toast"},
            ]}
-    out = "window.LEA_CONFIG = " + json.dumps(cfg, ensure_ascii=False, indent=1) + ";\n"
+    out = ("// Generated by kb/build_config.py - generic rules and settings only, no personal data.\n"
+           "// Each person's answers live in extension/profiles/ (made by onboard.bat).\n"
+           "window.LEA_CONFIG = " + json.dumps(cfg, ensure_ascii=False, indent=1) + ";\n")
     open(K('extension', 'config.js'), 'w', encoding='utf-8').write(out)
-    print('config.js written:', len(bank), 'bank entries,', len(CONCEPTS), 'concepts')
+    print('config.js written:', len(CONCEPTS), 'generic rules')
 
 if __name__ == '__main__':
     main()

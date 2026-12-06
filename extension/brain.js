@@ -8,7 +8,9 @@
   const CFG = window.LEA_CONFIG;
   if (!CFG) throw new Error('LEA_CONFIG missing - load config.js first');
   if (window.LEA && window.LEA.__running) return 'LEA already running';
-  const VERSION = '0.1.6';
+  const VERSION = '0.5.0';
+  const PM = window.LEA_PROFILE;                        // profile-merge.js
+  const GENERIC = JSON.parse(JSON.stringify(CFG));      // config.js as shipped: generic rules, no person
 
   // ---------- utils ----------
   const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -16,18 +18,25 @@
   const pause = ([a, b]) => sleep(rnd(a, b));
   const norm = s => (s || '').toLowerCase().replace(/[*?]/g, '').replace(/\s+/g, ' ').trim();
   const txt = el => (el && (el.innerText || el.textContent) || '').replace(/\s+/g, ' ').trim();
+  // per-user storage: keys are 'lea_<userId>:<name>' once the active user is known (raw = shared)
   const LS = {
-    get(k, d) { try { const v = localStorage.getItem('lea_' + k); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
-    set(k, v) { try { localStorage.setItem('lea_' + k, JSON.stringify(v)); } catch (e) { } },
+    ns: '',
+    key(k, raw) { return 'lea_' + (raw ? '' : this.ns) + k; },
+    get(k, d, raw) { try { const v = localStorage.getItem(this.key(k, raw)); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
+    set(k, v, raw) { try { localStorage.setItem(this.key(k, raw), JSON.stringify(v)); } catch (e) { } },
   };
+  const STATE_KEYS = ['log', 'seq', 'learned', 'lastRun', 'records', 'queue', 'seen', 'jobs', 'day'];
   let CONCEPTS = CFG.concepts.map(([id, rx, a]) => ({ id, re: new RegExp(rx, 'i'), a }));
-  const RX_INC = new RegExp(CFG.filters.include, 'i'), RX_EXC = new RegExp(CFG.filters.exclude, 'i');
+  let RX_INC = new RegExp(CFG.filters.include, 'i'), RX_EXC = new RegExp(CFG.filters.exclude, 'i');
+  const CHAN = 'x-lea-7f3a';   // private DOM event channel to the extension bridge (JSON strings only)
+  const emit = (type, data) => { try { document.dispatchEvent(new CustomEvent(CHAN + ':page', { detail: JSON.stringify({ type, data }) })); } catch (e) { } };
 
   // ---------- state + logging ----------
   const S = {
     running: false, stopFlag: false, native: false, phase: 'idle', job: null, pending: null,
     log: LS.get('log', []), seq: LS.get('seq', 0), learned: LS.get('learned', {}),
-    queue: LS.get('queue', []), seen: LS.get('seen', {}), jobs: LS.get('jobs', []),
+    lastRun: LS.get('lastRun', null), records: LS.get('records', []),
+    queue: LS.get('queue', []), seen: LS.get('seen', {}), jobs: LS.get('jobs', []), runTried: new Set(), runSkipped: new Set(),
     day: LS.get('day', { date: '', count: 0 }), waiters: [],
   };
   let saveT = null;
@@ -36,17 +45,31 @@
     saveT = setTimeout(() => {
       if (S.log.length > 1500) S.log = S.log.slice(-1200);
       LS.set('log', S.log); LS.set('seq', S.seq); LS.set('learned', S.learned); LS.set('queue', S.queue);
-      LS.set('seen', S.seen); LS.set('jobs', S.jobs.slice(-300)); LS.set('day', S.day);
+      LS.set('seen', S.seen); LS.set('jobs', S.jobs.slice(-300)); LS.set('day', S.day); LS.set('lastRun', S.lastRun); LS.set('records', S.records.slice(-500));
     }, 300);
   };
   function log(ev, data = {}) {
     const e = { n: ++S.seq, t: new Date().toISOString().slice(11, 19), ev, ...data };
     S.log.push(e); persist();
     S.waiters.splice(0).forEach(f => f());
+    emit('log', e);
     return e;
   }
   const J = () => S.job || { stats: {} };
   const bump = (k, n = 1) => { const s = J().stats; s[k] = (s[k] || 0) + n; };
+
+  // ---------- decisions feed: what the script saw and decided (shown on the island) ----------
+  S.decisions = []; S.seeing = '';
+  let noteT = null;
+  function decide(k, t) {
+    const at = new Date().toTimeString().slice(0, 8);
+    S.decisions.unshift({ k, t: String(t).replace(/\s+/g, ' ').trim().slice(0, 90), at });
+    if (S.decisions.length > 5) S.decisions.length = 5;
+    emit('decision', S.decisions[0]);
+    clearTimeout(noteT);
+    noteT = setTimeout(() => { if (S.native && !Bridge.busy) Bridge.send({ op: 'note' }, (() => { const t0 = Date.now(); return () => Date.now() - t0 > 300; })(), 900); }, 200);
+  }
+  const see = t => { S.seeing = String(t).replace(/\s+/g, ' ').slice(0, 80); };
 
   // ---------- DOM finders ----------
   const applyDlg = () => [...document.querySelectorAll('dialog[open]')].find(d => /Apply to /.test(d.innerText || '')) || null;
@@ -167,11 +190,62 @@
     return /\*\s*$/.test(first);
   }
   function fieldError(f) {
-    const w = f.el.closest('[componentkey]') || f.el.parentElement?.parentElement;
-    const t = w ? w.innerText || '' : '';
-    const m = t.match(/(Invalid input|This field is required|Please enter[^\n]*|Enter a (valid )?[^\n]*|[^\n]*must be[^\n]*|Please make a selection)/i);
+    const el = f.el, w = el.closest('[componentkey]') || el.parentElement?.parentElement;
+    const desc = (el.getAttribute('aria-describedby') || '').split(/\s+/).filter(Boolean).map(id => document.getElementById(id)?.innerText || '').join(' ');
+    const t = (w ? w.innerText || '' : '') + '\n' + desc;
+    if (el.getAttribute('aria-invalid') === 'true' && !/(Invalid|required|enter|select|valid|must)/i.test(t)) return 'invalid (aria-invalid)';
+    const m = t.match(/(Invalid input|This field is required|Please enter[^\n]*|Please select[^\n]*|Enter a (valid )?[^\n]*|[^\n]*must be[^\n]*|Please make a selection|Select an option from the list[^\n]*)/i);
     return m ? m[0] : '';
   }
+
+  // ---------- same question, different wording ----------
+  const STOP = new Set('a an the your you is are do does did what which how many much of in on for to with and or please kindly mention enter provide select state share give us me my our this that be have has any if yes no'.split(' '));
+  const toks = s => new Set(norm(s).replace(/[^a-z0-9+#. ]/g, ' ').split(/\s+/).filter(w => w && !STOP.has(w)));
+  const nums = s => (norm(s).match(/\d+/g) || []).join(',');
+  function similar(q, limit = 3) {
+    const A = toks(q); if (!A.size) return [];
+    const pool = [...Object.keys(CFG.bank), ...Object.keys(S.learned)];
+    const seen = new Set(), out = [];
+    for (const k of pool) {
+      if (seen.has(k) || k === norm(q)) continue; seen.add(k);
+      const B = toks(k); let inter = 0; A.forEach(w => { if (B.has(w)) inter++; });
+      const score = inter / (A.size + B.size - inter);
+      if (score >= 0.34) out.push({ q: k, score: Math.round(score * 100) / 100, a: String(expand(S.learned[k] ?? CFG.bank[k], { type: 'text', placeholder: '' })).slice(0, 60), ref: '@Q:' + k, sameNums: nums(k) === nums(q) });
+    }
+    return out.sort((x, y) => y.score - x.score).slice(0, limit);
+  }
+
+  // ---------- tidy: merge wordings that mean the same thing ----------
+  function factRef(v, k) {
+    const F = CFG.facts, A = F.address || {}, L = F.links || {}, x = String(v).trim();
+    const pairs = [['current_ctc', F.current_ctc], ['expected_ctc', F.expected_ctc], ['expected_monthly', F.expected_monthly], ['phone', F.phone], ['email', F.email], ['title', F.title], ['company', F.company], ['first_name', F.first_name], ['last_name', F.last_name]];
+    for (const [key, val] of pairs) if (val && x === String(val)) return '@F:' + key;
+    if (x === String(F.notice_days) && /notice|join|start/.test(k)) return '@F:notice_days';
+    if (x === String(F.years) && /year|experience/.test(k)) return '@F:years';
+    for (const n of Object.keys(A)) if (A[n] && x === String(A[n]) && n !== 'city' && n !== 'state') return '@F:address.' + n;
+    for (const n of Object.keys(L)) if (L[n] && x === String(L[n])) return '@F:links.' + n;
+    return null;
+  }
+  const valOf = a => String(expand(a, { type: 'text', placeholder: '' })).trim().toLowerCase();
+  function tidyMap(map, isBank) {
+    const out = { ...map }, report = { removed: [], linked: [] };
+    for (const k of Object.keys(out)) {
+      if (k === '__noop' || k === '__x') { delete out[k]; continue; }
+      const saved = out[k]; if (/^@[QR]:/.test(String(saved))) continue;
+      delete out[k];
+      const holdBank = isBank ? CFG.bank : null; if (isBank) CFG.bank = out;
+      const holdL = !isBank ? S.learned : null; if (!isBank) S.learned = out;
+      const r = resolve({ q: k, type: 'text', options: [] });
+      const sim = similar(k, 1)[0];
+      if (isBank) CFG.bank = holdBank; else S.learned = holdL;
+      if (r && valOf(r.a) === valOf(saved)) { report.removed.push(k + '  (covered by ' + r.src + ')'); continue; }
+      if (sim && sim.score >= 0.5 && valOf(sim.ref) === valOf(saved)) { out[k] = sim.ref; report.linked.push(k + '  ->  ' + sim.q); continue; }
+      const fr = factRef(saved, k); if (fr && fr !== saved) { out[k] = fr; report.linked.push(k + '  ->  Profile ' + fr.slice(3)); continue; }
+      out[k] = saved;
+    }
+    return { map: out, report };
+  }
+  function tidyLearned() { const t = tidyMap(S.learned, false); S.learned = t.map; persist(); log('tidy', { removed: t.report.removed.length, linked: t.report.linked.length }); return t.report; }
 
   // ---------- answers ----------
   function resolve(f) {
@@ -180,22 +254,34 @@
     if (window.LEA_HOOKS && typeof window.LEA_HOOKS.resolve === 'function') { try { const h = window.LEA_HOOKS.resolve(f, k); if (h) return h; } catch (e) { } }
     if (S.learned[k] !== undefined) return { a: S.learned[k], src: 'learned' };
     if (CFG.bank[k] !== undefined) return { a: CFG.bank[k], src: 'bank' };
-    if ((f.type === 'radio' || f.type === 'select') && f.options.some(o => /^yes/i.test(o)) && f.options.some(o => /^no/i.test(o))
+    if (/^yes/i.test(String((CFG.facts.policy || {}).experience || '')) && (f.type === 'radio' || f.type === 'select') && f.options.some(o => /^yes/i.test(o)) && f.options.some(o => /^no/i.test(o))
         && /years|experience|worked|hands-on|familiar|knowledge|proficien/.test(k)
-        && !/master|publish|sponsor|visa|serv(ing|icing).*notice|start immediately|disabilit|veteran|criminal|convicted|resume include|link to/.test(k))
+        && !/master|publish|sponsor|visa|serv(ing|icing).*notice|start immediately|disabilit|veteran|criminal|convicted|resume include|link to|pvt|ltd|limited|subsidiary|associate compan|ever before|this company|ex-?employee|employee id|interview/.test(k))
       return { a: 'Yes', src: 'rule:yn_experience' };
-    for (const c of CONCEPTS) if (c.re.test(k)) return { a: c.a, src: 'concept:' + c.id };
+    for (const c of CONCEPTS) {
+      if (!c.re.test(k)) continue;
+      if (typeof c.a === 'string' && c.a.startsWith('@F:') && expand(c.a, { type: 'text', placeholder: '' }) === '') continue;   // this user said "ask me"
+      return { a: c.a, src: 'concept:' + c.id };
+    }
     if (f.type === 'checkbox' && /consent|agree|acknowledge|i understand|privacy|personal data/i.test(f.q + ' ' + f.options.join(' '))) return { a: '@CHECK', src: 'rule:consent' };
     return null;
   }
-  function expand(a, f) {
+  function expand(a, f, depth = 0) {
     const F = CFG.facts;
+    if (typeof a === 'string' && depth < 4 && a.startsWith('@Q:')) { const k = a.slice(3); const v = S.learned[k] ?? CFG.bank[k]; return v === undefined ? '' : expand(v, f, depth + 1); }
+    if (typeof a === 'string' && depth < 4 && a.startsWith('@R:')) { const c = CFG.concepts.find(x => x[0] === a.slice(3)); return c ? expand(c[2], f, depth + 1) : ''; }
+    if (typeof a === 'string' && a.startsWith('@F:')) {
+      const v = a.slice(3).split('.').reduce((o, k) => o?.[k], F);
+      if (v === undefined || v === null) return '';
+      return typeof v === 'string' && v.startsWith('@') && !v.startsWith('@F:') && depth < 4 ? expand(v, f, depth + 1) : String(v);
+    }
     if (a === '@SUMMARY') return F.summary;
     if (a === '@PROJECT') return F.project;
     if (a === '@SKILLS') return F.skills;
     if (a === '@HEADLINE') return F.headline;
     if (a === '@DOB') {
-      const { y, m, d } = F.dob, p = n => String(n).padStart(2, '0');
+      const { y, m, d } = F.dob || {}, p = n => String(n).padStart(2, '0');
+      if (!y) return '';
       if (f.subtype === 'date') return `${y}-${p(m)}-${p(d)}`;
       if (/dd.?mm/i.test(f.placeholder)) return `${p(d)}/${p(m)}/${y}`;
       if (/mm.?dd/i.test(f.placeholder)) return `${p(m)}/${p(d)}/${y}`;
@@ -204,19 +290,26 @@
     return a;
   }
   function pickRange(opts, a) {
-    const n = parseFloat(a); if (isNaN(n)) return -1; let best = -1, bestLo = -1;
+    const n = parseFloat(a); if (isNaN(n)) return -1; let best = -1, bestW = Infinity, bestLo = -1;
     opts.forEach((t, i) => {
       let m, lo, hi;
+      if (/serv(ing|icing)/i.test(t)) return;                                  // "currently serving notice..." is a status, not a range
       if ((m = t.match(/(\d+(?:\.\d+)?)\s*(?:-|–|to)\s*(\d+(?:\.\d+)?)/i))) { lo = +m[1]; hi = +m[2]; }
-      else if ((m = t.match(/(\d+)\s*\+|more than (\d+)|(\d+) or more|above (\d+)/i))) { lo = +(m[1] || m[2] || m[3] || m[4]); hi = 1e9; }
-      else if ((m = t.match(/less than (\d+)|under (\d+)|<\s*(\d+)/i))) { lo = 0; hi = +(m[1] || m[2] || m[3]); }
+      else if ((m = t.match(/(\d+)\s*\+|more than (\d+)|(\d+) or more|above (\d+)|over (\d+)/i))) { lo = +(m[1] || m[2] || m[3] || m[4] || m[5]); hi = 1e9; }
+      else if ((m = t.match(/less than (\d+)|under (\d+)|<\s*(\d+)|within (\d+)|up to (\d+)|upto (\d+)/i))) { lo = 0; hi = +(m[1] || m[2] || m[3] || m[4] || m[5] || m[6]); }
       else if ((m = t.match(/^(\d+(?:\.\d+)?)\b/))) { lo = hi = +m[1]; }
+      else if (n === 0 && /immediate/i.test(t)) { lo = hi = 0; }
       else return;
-      if (n >= lo && n <= hi && lo > bestLo) { best = i; bestLo = lo; }
+      const w = hi - lo;                                                      // the tightest range that contains the value wins
+      if (n >= lo && n <= hi && (w < bestW || (w === bestW && lo > bestLo))) { best = i; bestW = w; bestLo = lo; }
     });
     return best;
   }
   function fitOption(opts, a) {
+    if (typeof a === 'string' && a.includes('|') && !a.startsWith('@')) {      // "A|B|C": first alternative that fits
+      for (const alt of a.split('|')) { const i = fitOption(opts, alt.trim()); if (i >= 0) return i; }
+      return -1;
+    }
     const valid = opts.map((o, i) => ({ o, i })).filter(x => x.o && !/^(select an option|select|choose|--)/i.test(x.o));
     if (!valid.length) return -1;
     const al = String(a).toLowerCase().trim();
@@ -246,7 +339,7 @@
     },
     async _send(cmd, verify, timeout) {
       const id = ++this.id;
-      const payload = JSON.stringify({ sid: this.sid, id, ...cmd, iw: innerWidth, ih: innerHeight, dpr: devicePixelRatio });
+      const payload = JSON.stringify({ sid: this.sid, id, ...cmd, iw: innerWidth, ih: innerHeight, dpr: devicePixelRatio, sig: sigPoints(), st: islandStatus() });
       const title = 'LEA#' + id + '#' + payload;
       const orig = /^(\(\d+\)\s*)?LEA#/.test(document.title) ? (this.orig || 'LinkedIn') : document.title;
       this.orig = orig;
@@ -262,7 +355,34 @@
   };
   // trusted-event watchers
   const T = { lastMove: 0, lastKey: 0, clicks: [] };
-  addEventListener('mousemove', e => { if (e.isTrusted) T.lastMove = Date.now(); }, true);
+  // Signals from the hands without using the keyboard focus: the hands jump the pointer between two
+  // fixed page points (A,B,A,B) - "stop" on the left edge, "hold" on the right edge.
+  function sigPoints() {
+    const y1 = Math.round(innerHeight * 0.40), y2 = Math.round(innerHeight * 0.60);
+    const yb = innerHeight - 24, x1 = Math.round(innerWidth * 0.45), x2 = Math.round(innerWidth * 0.55);
+    return { s: [[8, y1], [8, y2]], h: [[innerWidth - 30, y1], [innerWidth - 30, y2]], r: [[x1, yb], [x2, yb]] };
+  }
+  const moves = [];
+  function checkSignal() {
+    const P = sigPoints(), now = Date.now(), recent = moves.filter(m => now - m.t < 2500);
+    const near = (m, p) => Math.abs(m.x - p[0]) <= 4 && Math.abs(m.y - p[1]) <= 4;
+    for (const [k, pts] of [['stop', P.s], ['hold', P.h], ['resume', P.r]]) {
+      const seq = recent.map(m => near(m, pts[0]) ? 'A' : near(m, pts[1]) ? 'B' : '').filter(Boolean).join('').replace(/(.)\1+/g, '$1');
+      if (seq.includes('ABA')) { moves.length = 0; return k; }
+    }
+    return null;
+  }
+  addEventListener('mousemove', e => {
+    if (!e.isTrusted) return; T.lastMove = Date.now();
+    moves.push({ x: e.clientX, y: e.clientY, t: T.lastMove }); if (moves.length > 60) moves.shift();
+    const sig = checkSignal();
+    if (sig === 'stop') { S.stopFlag = true; log('stop_signal', { from: 'hands hotkey' }); emit('status', { ...window.LEA.status(), stopping: true }); }
+    if (sig === 'resume' && !S.running) { log('resume_signal', { from: 'island / Ctrl+Alt+R' }); setTimeout(() => window.LEA.resume(), 100); }
+    if (sig === 'hold' && S.pending && !S.pending.hold) { S.pending.hold = true; if (S.job) S.job.humanInLoop = true; log('help_hold', { from: 'message copied' }); emit('help_hold', {}); }
+  }, true);
+  function islandStatus() {
+    const j = S.job; return { r: S.running ? 1 : 0, n: S.native ? 1 : 0, j: j ? String(j.title).slice(0, 56) : '', c: j ? String(j.company).slice(0, 34) : '', p: S.seeing || S.phase || '', a: S.day.count || 0, d: S.runDone || 0, m: S.runMax || 0, w: S.pending ? (S.pending.hold ? 2 : 1) : 0, rs: (!S.running && S.lastRun) ? S.lastRun.remaining : 0, hp: CFG.helper || 'claude', dz: S.decisions.map(d => [d.k, d.t.slice(0, 70), d.at]) };
+  }
   addEventListener('keydown', e => {
     if (!e.isTrusted) return; T.lastKey = Date.now();
     if (e.key === 'Pause') { S.stopFlag = true; log('stop_key'); }
@@ -278,6 +398,7 @@
     }
     S.native = ok;
     log('handshake', { native: ok });
+    if (ok && S.records.length) setTimeout(flushRecords, 500);
     return ok;
   }
 
@@ -294,14 +415,22 @@
     }
     return null;
   }
+  function clipBox(el) {                                     // the area where el can actually be seen and clicked
+    let top = 70, bottom = innerHeight - 40;
+    for (let n = el.parentElement; n && n !== document.body; n = n.parentElement) {
+      const st = getComputedStyle(n);
+      if (/(auto|scroll|hidden|clip)/.test(st.overflowY)) { const q = n.getBoundingClientRect(); top = Math.max(top, q.top); bottom = Math.min(bottom, q.bottom); }
+    }
+    return { top, bottom };
+  }
   async function bringIntoView(el) {
     for (let i = 0; i < 8; i++) {
-      const r = el.getBoundingClientRect();
-      if (r.top >= 70 && r.bottom <= innerHeight - 40) return;
+      const r = el.getBoundingClientRect(), cb = clipBox(el);
+      if (r.top >= cb.top + 2 && r.bottom <= cb.bottom - 2) return;
       if (!S.native) { el.scrollIntoView({ block: 'center', behavior: 'smooth' }); await sleep(rnd(450, 800)); return; }
       const sc = scrollParent(el);
       const sr = sc ? sc.getBoundingClientRect() : { left: 0, top: 0, width: innerWidth, height: innerHeight, bottom: innerHeight };
-      const vTop = Math.max(sr.top, 70), vBot = Math.min(sr.top + sr.height, innerHeight - 40);
+      const vTop = Math.max(sr.top, cb.top), vBot = Math.min(sr.top + sr.height, cb.bottom);
       const dy = (r.top + r.height / 2) - (vTop + vBot) / 2;                  // > 0: content must move up (scroll down)
       const notches = Math.max(-5, Math.min(5, Math.round(dy / 100) || Math.sign(dy)));
       const pt = { x: Math.round(sr.left + sr.width * rnd(0.3, 0.7)), y: Math.round(vTop + (vBot - vTop) * rnd(0.35, 0.65)) };
@@ -331,9 +460,15 @@
       const since = Date.now(); let p = null;
       for (let k = 0; k < 6 && !p; k++) {                 // pick a point where el (not a sticky footer / overlay) is on top
         const q = clickPoint(el), top = deepElementFromPoint(q.x, q.y);
-        if (top && (top === el || el.contains(top) || top.contains(el) || (top.tagName === 'LABEL' && top.htmlFor && document.getElementById(top.htmlFor) === el))) p = q;
+        if (top && (top === el || el.contains(top) || (top.tagName === 'LABEL' && top.htmlFor && document.getElementById(top.htmlFor) === el) || (el.tagName === 'LABEL' && el.htmlFor && document.getElementById(el.htmlFor) === top))) p = q;
       }
-      if (!p) { log('click_covered', { label }); p = clickPoint(el); }
+      if (!p) {                                                 // covered or clipped: scroll it fully into view and try once more
+        log('click_covered', { label });
+        const sc = scrollParent(el); if (sc) { el.scrollIntoView({ block: 'center' }); await waitStable(el); }
+        const q = clickPoint(el), top = deepElementFromPoint(q.x, q.y);
+        if (top && (top === el || el.contains(top))) p = q;
+        else { el.click(); bump('dom'); log('dom_click', { label, why: 'target not reachable by mouse' }); await pause(CFG.timing.afterAction); return true; }
+      }
       const ok = await Bridge.send({ op: 'click', x: p.x, y: p.y }, () => T.clicks.some(c => c.t >= since && (c.path.includes(el) || (Math.abs(c.x - p.x) <= 3 && Math.abs(c.y - p.y) <= 3))), 7000);
       if (ok) { bump('native'); await pause(CFG.timing.afterAction); return true; }
       bump('nativeFail'); await recheckNative();
@@ -373,16 +508,44 @@
     el.dispatchEvent(new Event('change', { bubbles: true }));
     el.blur();
   }
-  async function pickSuggestion(el) {
-    await sleep(1300);
+  // Typeahead fields (e.g. "Location (city)") only accept a value picked from the suggestion list.
+  function suggestionOptions(el) {
     const lb = el.getAttribute('aria-controls') && document.getElementById(el.getAttribute('aria-controls'));
-    const opt = (lb || document).querySelector('[role=option]');
-    if (opt && isVisible(opt)) await click(opt, 'suggestion');
+    const roots = [lb, document, ...shadowRoots()].filter(Boolean);
+    for (const r of roots) { const o = [...r.querySelectorAll('[role=option]')].filter(isVisible); if (o.length) return o; }
+    return [];
+  }
+  async function pickSuggestion(el) {
+    const typed = (el.value || '').toLowerCase().trim();
+    let opts = [];
+    for (let i = 0; i < 14 && !opts.length; i++) { await sleep(200); opts = suggestionOptions(el); }
+    if (!opts.length) { log('combo_no_options', { value: el.value }); return false; }
+    const score = o => { const t = txt(o).toLowerCase(); return t.startsWith(typed) ? 3 : t.includes(typed) ? 2 : 1; };
+    const best = opts.slice().sort((a, b) => score(b) - score(a))[0];
+    const before = el.value;
+    await click(best, 'suggestion: ' + txt(best).slice(0, 40));
+    await sleep(400);
+    let ok = el.value !== before || el.getAttribute('aria-invalid') !== 'true';
+    if (!ok && S.native) {                                       // fallback: keyboard pick
+      el.focus(); await Bridge.send({ op: 'keys', keys: ['down', 'enter'] }, () => el.value !== before, 3000); ok = el.value !== before;
+    }
+    log('combo_pick', { picked: txt(best).slice(0, 60), value: el.value, ok });
+    decide(ok ? 'answer' : 'issue', `Picked suggestion "${txt(best).slice(0, 40)}"${ok ? '' : ' (not accepted)'}`);
+    return ok;
   }
   async function recheckNative() {
     if (!S.native) return;
-    const ok = await handshake();
-    if (!ok) log('native_lost', { fallback: 'dom' });
+    let ok = await handshake();
+    if (ok) return;
+    if (CFG.input !== 'real') { log('native_lost', { fallback: 'dom' }); return; }
+    // "Real input only": never carry on with in-page clicks - wait for the hands to come back, else stop.
+    log('native_lost', { fallback: 'waiting for hands' });
+    decide('issue', 'Real mouse/keyboard stopped responding - waiting for start-hands.bat');
+    emit('hands_missing', { midRun: true });
+    const t0 = Date.now();
+    while (!ok && Date.now() - t0 < 90000 && !S.stopFlag) { await sleep(3000); ok = await handshake(); }
+    if (ok) { decide('open', 'Real mouse/keyboard back - continuing'); return; }
+    S.stopFlag = true; log('stop_no_hands'); decide('issue', 'Stopped: the hands never came back');
   }
 
   // ---------- fill one question ----------
@@ -437,17 +600,71 @@
   // ---------- help channel (Claude answers via LEA.answer) ----------
   async function askHelp(packet) {
     packet.id = Date.now();
+    if (CFG.onStuck === 'skip') {                       // mode 2: save the job + question, move on immediately
+      bump('help');
+      log('help_skipped', { kind: packet.kind, q: packet.q, type: packet.type, options: packet.options });
+      S.queue.push({ q: packet.q || packet.text || packet.error, kind: packet.kind, type: packet.type, options: packet.options, job: J().key, title: J().title, company: J().company, t: new Date().toISOString() });
+      persist(); emit('queue', S.queue.length);
+      return undefined;
+    }
+    const quiet = !!(S.job && S.job.humanInLoop);              // you're already on this job: no new popup / beep
+    if (quiet) packet.hold = true;                              // and keep waiting without a time limit
     S.pending = packet; bump('help');
     log('help_request', { kind: packet.kind, q: packet.q, type: packet.type, options: packet.options, text: packet.text });
-    const until = Date.now() + CFG.timing.helpTimeout;
-    while (Date.now() < until && !S.stopFlag) {
-      if (S.pending && S.pending.answer !== undefined) { const a = S.pending.answer; S.pending = null; log('help_answer', { a }); return a; }
-      await sleep(400);
-    }
+    decide('ask', 'Needs you: ' + String(packet.q || packet.error || 'stuck').slice(0, 70));
+    emit('help', { quiet, similar: packet.similar || [], id: packet.id, kind: packet.kind, q: packet.q || packet.error || packet.text, type: packet.type, options: packet.options, req: packet.req, job: J().title, company: J().company, timeoutMs: CFG.timing.helpTimeout });
+    // Tell the hands (they watch the tab title) so they can pop up a window + beep on the desktop.
+    const helpTitle = () => 'LEA#H#' + JSON.stringify({ held: S.pending && S.pending.hold ? 1 : 0,
+      sid: Bridge.sid, id: 'h' + packet.id, help: true, kind: packet.kind, job: J().title || '', company: J().company || '',
+      q: String(packet.q || packet.error || packet.text || '').replace(/\s+/g, ' ').slice(0, 220), type: packet.type || '',
+      options: (packet.options || []).filter(Boolean).slice(0, 8).map(o => String(o).slice(0, 40)), req: !!packet.req,
+      popup: CFG.desktopAlert !== false, quiet, helper: CFG.helper || 'claude', sig: sigPoints(), st: islandStatus(),
+    });
+    let ht = helpTitle();
+    const origTitle = /LEA#/.test(document.title) ? (Bridge.orig || 'LinkedIn') : document.title;
+    Bridge.orig = origTitle;
+    const keepHelp = setInterval(() => { if (Bridge.busy) return; ht = helpTitle(); if (document.title !== ht) document.title = ht; }, 300);
+    document.title = ht;
+    const until = CFG.timing.helpTimeout > 0 ? Date.now() + CFG.timing.helpTimeout : Infinity;
+    try {
+      while ((Date.now() < until || (S.pending && S.pending.hold)) && !S.stopFlag) {
+        if (S.pending && S.pending.answer !== undefined) {
+          const a = S.pending.answer; packet.by = S.pending.by; S.pending = null; emit('help_done', { id: packet.id });
+          if (a === '__SKIP__') { log('help_skip_job', { q: packet.q }); S.queue.push({ q: packet.q || packet.text, kind: packet.kind, type: packet.type, options: packet.options, job: J().key, title: J().title, company: J().company, t: new Date().toISOString() }); persist(); return undefined; }
+          if (S.job) S.job.humanInLoop = true;
+          log('help_answer', { a, by: packet.by || 'unknown' });
+          if (packet.kind === 'question') recordAnswer(packet, a);
+          return a;
+        }
+        await sleep(400);
+      }
+    } finally { clearInterval(keepHelp); if (/^LEA#H#/.test(document.title)) document.title = origTitle; emit('help_done', { id: packet.id }); }
     log('help_timeout', { kind: packet.kind, q: packet.q });
     if (packet.kind === 'question') S.queue.push({ q: packet.q, type: packet.type, options: packet.options, job: J().key, t: new Date().toISOString() });
     S.pending = null; persist();
     return undefined;
+  }
+
+  // Every question a person (you or Claude) answered goes to kb/update_question_bank.md (written by the
+  // hands). Claude later folds them into the knowledge bank and clears the processed entries.
+  function recordAnswer(packet, a) {
+    const rec = { t: new Date().toISOString().slice(0, 19), by: packet.by || 'unknown', q: String(packet.q || '').replace(/\s+/g, ' ').slice(0, 400),
+      type: packet.type || '', options: (packet.options || []).filter(o => o && !/^select an option$/i.test(o)).slice(0, 10), answer: String(a).slice(0, 400),
+      mapped: /^@[QRF]:/.test(String(a)), job: J().title || '', company: J().company || '', user: (CFG.user && CFG.user.id) || '' };
+    S.records.push(rec); persist(); flushRecords();
+  }
+  let flushing = false;
+  async function flushRecords() {
+    if (flushing || !S.native || !S.records.length) return;
+    flushing = true;
+    try {
+      while (S.records.length && S.native) {
+        const rec = S.records[0];
+        const ok = await Bridge.send({ op: 'record', rec }, (() => { const t0 = Date.now(); return () => Date.now() - t0 > 600; })(), 1500);
+        if (!ok) break;
+        S.records.shift(); persist();
+      }
+    } finally { flushing = false; }
   }
 
   // ---------- page handler ----------
@@ -455,21 +672,27 @@
     const d = applyDlg(); if (!d) return true;
     const rr = resumeRadios(d);
     if (rr.length) {
-      const want = rr.find(r => (r.getAttribute('aria-label') || '') === CFG.facts.resume_file);
-      if (want && !want.checked) { await click(want, 'resume'); log('resume_select', { file: CFG.facts.resume_file }); }
+      const want = rr[0];                                    // always the first resume in LinkedIn's list (the newest upload)
+      const file = want.getAttribute('aria-label') || '';
+      if (!want.checked) { await click(want, 'resume'); log('resume_select', { file }); decide('answer', 'Resume: ' + file); }
     }
     for (const f of questions(d)) {
       if (S.stopFlag) return false;
+      see('Reading: ' + f.q.replace(/\*$/, ''));
       await pause(CFG.timing.readQuestion);
       bump('questions');
       let r = resolve(f), src = r && r.src, a = r && r.a;
+      if (!r) {
+        const sim = similar(f.q, 1)[0];
+        if (sim && sim.score >= 0.8 && sim.sameNums) { r = { a: sim.ref, src: 'same as: ' + sim.q.slice(0, 50) }; src = r.src; a = r.a; S.learned[norm(f.q)] = sim.ref; persist(); log('alias_auto', { q: f.q, to: sim.q, score: sim.score }); decide('answer', `Same question as "${sim.q.slice(0, 40)}" - reused its answer`); }
+      }
       if (!r && f.value) { bump('prefill'); log('q', { q: f.q, type: f.type, a: f.value, src: 'prefill' }); continue; }
       if (!r) {
         if (!f.req && CFG.fillOptional === false) { bump('skippedOptional'); log('q', { q: f.q, type: f.type, src: 'unknown_optional' }); continue; }
-        a = await askHelp({ kind: 'question', q: f.q, type: f.type, options: f.options, req: f.req, value: f.value });
+        a = await askHelp({ kind: 'question', q: f.q, type: f.type, options: f.options, req: f.req, value: f.value, similar: similar(f.q) });
         if (a === undefined && !f.req) { bump('skippedOptional'); log('q', { q: f.q, type: f.type, src: 'optional_no_answer' }); continue; }
         if (a === undefined) return 'abandon';
-        src = 'claude'; S.learned[norm(f.q)] = a; persist();
+        src = /^@[QRF]:/.test(String(a)) ? 'mapped to ' + String(a).slice(3, 50) : 'claude'; S.learned[norm(f.q)] = a; persist(); emit('learned', { q: norm(f.q), a });
       }
       let res = await fill(f, a);
       if (res === 'nofit') {
@@ -479,6 +702,7 @@
         S.learned[norm(f.q)] = h; persist(); src = 'claude'; a = h; res = await fill(f, h);
       }
       if (src === 'claude') bump('helped'); else bump('auto');
+      decide('answer', `${f.q.replace(/\*$/, '').slice(0, 44)} -> ${String(expand(a, f)).slice(0, 22)}`);
       log('q', { q: f.q, type: f.type, a: typeof a === 'string' && a.length > 80 ? a.slice(0, 80) + '…' : a, src, res });
     }
     return true;
@@ -498,7 +722,30 @@
     }
     return fixed;
   }
+  async function recoverPage() {
+    let fixed = 0;
+    for (const f of questions()) {
+      if (f.combo && f.value) {                                  // typed but maybe never picked from the list
+        const ok = await pickSuggestion(f.el) || (await typeInto(f, f.value), await pickSuggestion(f.el));
+        if (ok) { fixed++; log('recover', { q: f.q, how: 'typeahead re-pick' }); }
+      } else if (f.req && !f.value) {
+        const r = resolve(f);
+        if (r) { await fill(f, r.a); fixed++; log('recover', { q: f.q, how: 'filled empty required' }); }
+      }
+    }
+    return fixed;
+  }
+  async function closeStrayDiscardPrompt() {
+    if (S.abandoning) return false;
+    const c = findPopup('Save this application'); if (!c) return false;
+    const x = [...c.querySelectorAll('button')].find(b => /dismiss|close/i.test(b.getAttribute('aria-label') || ''));
+    if (!x) return false;
+    await click(x, 'close "Save this application?" (back to the form)');
+    log('stray_discard_prompt', {}); decide('issue', 'Closed an unexpected "Save this application?" prompt - back to the form');
+    await sleep(500); return true;
+  }
   async function next() {
+    await closeStrayDiscardPrompt();
     const d = applyDlg(); if (!d) return 'nodlg';
     let b = findBtn(d, ['Next', 'Review', 'Continue to next step', 'Continue']);
     for (let i = 0; i < 12 && !b; i++) { await sleep(400); const dd = applyDlg(); if (!dd) return 'nodlg'; b = findBtn(dd, ['Next', 'Review', 'Continue to next step', 'Continue']); }
@@ -508,10 +755,14 @@
       await click(b.isConnected ? b : findBtn(applyDlg(), ['Next', 'Review', 'Continue to next step', 'Continue']), 'next');
       const t0 = Date.now();
       while (Date.now() - t0 < 5000) { await sleep(250); if (signature() !== before) return 'moved'; }
-      const f = await fixErrors();
+      if (await closeStrayDiscardPrompt()) continue;
+      let f = await fixErrors();
       if (f < 0) return 'abandon';
+      if (f === 0) f = await recoverPage();
       if (f === 0) {
-        const h = await askHelp({ kind: 'stuck', text: (applyDlg()?.innerText || '').slice(0, 600) });
+        const summary = questions().map(x => `${x.q || '(no label)'} = "${x.value}"${x.req ? ' *' : ''}${fieldError(x) ? ' [' + fieldError(x) + ']' : ''}${x.combo ? ' (typeahead)' : ''}`).join(' | ');
+        log('stuck_fields', { summary: summary.slice(0, 600) });
+        const h = await askHelp({ kind: 'stuck', q: 'Next does not move. Fields: ' + summary.slice(0, 400), text: (applyDlg()?.innerText || '').slice(0, 600) });
         if (h === undefined) return 'abandon';
       }
     }
@@ -546,6 +797,7 @@
     return handled;
   }
   async function abandon(reason) {
+    S.abandoning = true; setTimeout(() => { S.abandoning = false; }, 15000);
     log('abandon', { reason });
     const d = applyDlg(); if (!d) return;
     const x = findBtn(d, ['Dismiss']); if (x) await click(x, 'dismiss');
@@ -554,24 +806,47 @@
 
   // ---------- job list ----------
   function cardInfo(el) {
-    const lines = [...new Set((el.innerText || '').split('\n').map(s => s.replace(/\(Verified job\)/, '').replace(/^Selected,\s*/, '').trim()).filter(Boolean))];
+    const lines = [...new Set((el.innerText || '').split('\n').map(s => s.replace(/\(Verified job\)/, '').replace(/^Selected,\s*/, '').trim()).filter(Boolean))]
+      .filter(l => !/^(Easy Apply|Promoted|Viewed|Be an early applicant|Actively reviewing applicants|\d+ connections? works? here)$/i.test(l));
     const status = lines.slice(2);                         // title/company never count as the status badge
     return { title: lines[0] || '', company: lines[1] || '', applied: status.some(l => /^Applied\b/.test(l) || /·\s*Applied\b|^Applied\s*·/.test(l)), easy: /Easy Apply/.test(el.innerText || '') };
   }
   function listCards() {
     const els = [...document.querySelectorAll('main [role=button], main li, main button')].filter(e => /Easy Apply/.test(e.innerText || '') && (e.innerText || '').length < 400);
     const byKey = new Map();
-    for (const e of els) { const c = cardInfo(e); const key = c.title + '|' + c.company; const prev = byKey.get(key); if (!prev || (e.innerText || '').length < (prev.el.innerText || '').length) byKey.set(key, { ...c, key, el: e }); }
+    for (const e of els) { const c = cardInfo(e); if (!c.title || !c.company || (e.innerText || '').split('\n').filter(Boolean).length < 3) continue; const key = c.title + '|' + c.company; const prev = byKey.get(key); if (!prev || (e.innerText || '').length < (prev.el.innerText || '').length) byKey.set(key, { ...c, key, el: e }); }
     return [...byKey.values()];
   }
+  // Job record in S.seen: { applied, tries, last, t }. Only applied jobs are done for good; jobs that
+  // failed / were abandoned are retried (up to maxTries); title filters are re-checked every run.
+  function seenRec(key) {
+    const v = S.seen[key];
+    if (!v) return null;
+    if (typeof v === 'object') return v;
+    if (v === 'skip:already applied') return { applied: true };
+    if (typeof v === 'string' && v.startsWith('skip:')) return null;            // old filter result: re-check
+    return { tries: 1, last: 'unknown (older run)' };                           // old timestamp: tried once
+  }
+  function skipNote(c, why) {
+    if (S.runSkipped.has(c.key)) return;
+    S.runSkipped.add(c.key);
+    log('card_skip', { title: c.title, company: c.company, why });
+    decide('skip', `${c.title} @ ${c.company} - ${why}`);
+  }
   function nextCard() {
+    const maxTries = CFG.maxTries || 2;
     for (const c of listCards()) {
-      if (S.seen[c.key]) continue;
-      let why = c.applied ? 'already applied' : !RX_INC.test(c.title) ? 'title not AI/ML' : RX_EXC.test(c.title) ? 'excluded seniority' : '';
-      if (why) { S.seen[c.key] = 'skip:' + why; log('card_skip', { title: c.title, company: c.company, why }); continue; }
+      if (S.runTried.has(c.key)) continue;
+      const rec = seenRec(c.key);
+      let why = '';
+      if (c.applied || (rec && rec.applied)) why = 'already applied';
+      else if (!RX_INC.test(c.title)) why = 'title not in your role filter';
+      else if (RX_EXC.test(c.title)) why = 'excluded (seniority filter)';
+      else if (rec && rec.noEasy) why = 'no Easy Apply button';
+      else if (rec && rec.tries >= maxTries) why = `tried ${rec.tries}x before (${rec.last})`;
+      if (why) { skipNote(c, why); continue; }
       return c;
     }
-    persist();
     return null;
   }
   function jobListBox() {
@@ -595,6 +870,7 @@
     const n = cur ? parseInt(btnText(cur)) + 1 : 2;
     const b = [...document.querySelectorAll('main button')].find(b => btnText(b) === String(n)) || [...document.querySelectorAll('main button')].find(b => /^Next$/i.test(btnText(b)) || /next page/i.test(b.getAttribute('aria-label') || ''));
     if (!b) return false;
+    decide('page', `List done - going to results page ${n}`);
     await click(b, 'list page ' + n); await sleep(4000); log('list_page', { n }); return true;
   }
   const easyBtn = () => [...document.querySelectorAll('button,a')].find(b => /Easy Apply to this job/i.test(b.getAttribute('aria-label') || '') && isVisible(b));
@@ -604,8 +880,9 @@
   async function dialogReady(ms = 10000) { const t0 = Date.now(); while (Date.now() - t0 < ms) { if (dialogLoaded()) { await sleep(rnd(400, 800)); return true; } await sleep(250); } log('dialog_not_ready'); return false; }
   async function applyJob(card) {
     S.job = { key: card.key, title: card.title, company: card.company, start: Date.now(), stats: {}, pages: [] };
-    S.seen[card.key] = Date.now(); persist();
+    S.runTried.add(card.key); persist();
     log('job_start', { title: card.title, company: card.company, native: S.native });
+    decide('open', `Opening ${card.title} @ ${card.company}`); see('Opening job');
     await click(card.el, 'card');
     let eb = null; for (let i = 0; i < 20 && !eb; i++) { await sleep(400); eb = easyBtn(); }
     if (!eb) { const m = (document.querySelector('main')?.innerText || '').match(/No longer accepting applications|Applied \d+ \w+ ago|Application submitted|Apply on company website/i); return finishJob('skipped', 'no Easy Apply button' + (m ? ' (' + m[0] + ')' : '')); }
@@ -619,10 +896,11 @@
       await handlePopups();
       if (applyDlg() && !dialogLoaded()) await dialogReady(6000);
       const st = detect(); S.phase = st.kind; J().pages.push(st.kind + (st.pages ? ' ' + st.pages : ''));
+      see({ CONTACT: 'Contact info', RESUME: 'Resume', QUESTIONS: 'Questions', REVIEW: 'Review', SINGLE: 'One-page form', SENT_POPUP: 'Application sent', LIST: 'Job list' }[st.kind] || st.kind) ; if (st.pages) S.seeing += ' ' + st.pages;
       log('page', st);
       if (st.kind === 'SENT_POPUP') { const c0 = W.closed; for (let i = 0; i < 20 && W.closed === c0; i++) await sleep(150); return finishJob(isApplied(card) ? 'applied' : 'applied?'); }
       if (st.kind === 'LIST') { await sleep(1500); if (sentPopup()) continue; return finishJob(isApplied(card) ? 'applied' : 'closed'); }
-      if (st.kind === 'DISCARD_CONFIRM') { const c = findPopup('Save this application'); await click(findBtn(c, ['Discard']), 'discard'); return finishJob('abandoned'); }
+      if (st.kind === 'DISCARD_CONFIRM') { if (await closeStrayDiscardPrompt()) continue; const c = findPopup('Save this application'); await click(findBtn(c, ['Discard']), 'discard'); return finishJob('abandoned'); }
       if (st.kind === 'UNKNOWN_POPUP') {
         const h = await askHelp({ kind: 'popup', text: st.text });
         const box = [...document.querySelectorAll('dialog[open],[role=dialog]')].find(isVisible);
@@ -662,6 +940,12 @@
     const s = j.stats; s.auto = s.auto || 0; s.questions = s.questions || 0;
     j.autoRate = s.questions ? Math.round(100 * ((s.auto + (s.prefill || 0)) / s.questions)) + '%' : 'n/a';
     S.jobs.push({ ...j, el: undefined });
+    const rec = seenRec(j.key) || { tries: 0 };
+    if (/^applied/.test(result)) S.seen[j.key] = { applied: true, t: Date.now() };
+    else if (result === 'skipped') S.seen[j.key] = { ...rec, noEasy: true, last: note, t: Date.now() };
+    else if (result === 'stopped' || result === 'dry_run') S.seen[j.key] = { ...rec, last: result, t: Date.now() };   // doesn't count as a try
+    else S.seen[j.key] = { ...rec, tries: (rec.tries || 0) + 1, last: result + (note ? ': ' + note : ''), t: Date.now() };
+    decide(/^applied/.test(result) ? 'apply' : result === 'skipped' ? 'skip' : 'issue', `${/^applied/.test(result) ? 'Applied' : result}: ${j.title} @ ${j.company}${/^applied/.test(result) ? ' (' + Math.round(j.ms / 1000) + 's)' : ''}`);
     if (/^applied/.test(result)) { const today = new Date().toISOString().slice(0, 10); if (S.day.date !== today) S.day = { date: today, count: 0 }; S.day.count++; }
     log('job_end', { title: j.title, company: j.company, result, note, secs: Math.round(j.ms / 1000), stats: s, autoRate: j.autoRate });
     S.job = null; persist();
@@ -669,13 +953,47 @@
   }
 
   // ---------- main loop ----------
+  // ---------- make sure we start on a job search list ----------
+  const onJobList = () => /\/jobs\/(search|search-results|collections)/.test(location.pathname) && listCards().length > 0;
+  function searchUrl() {
+    const sc = CFG.search || {}, p = new URLSearchParams();
+    p.set('keywords', sc.keywords || 'AI Engineer');
+    if (sc.location) p.set('location', sc.location);
+    p.set('f_AL', 'true');                                   // Easy Apply only
+    if (sc.sort) p.set('sortBy', sc.sort);
+    if (sc.posted) p.set('f_TPR', sc.posted);
+    if (sc.workplace) p.set('f_WT', sc.workplace);
+    return 'https://www.linkedin.com/jobs/search/?' + p.toString();
+  }
+  function openSearch(opts, why) {
+    LS.set('pendingRun', { opts, at: Date.now(), user: CFG.user && CFG.user.id }, true);
+    log('open_search', { why, url: searchUrl().replace(/^https:\/\/www\.linkedin\.com/, '') });
+    decide('page', why + ' - opening your job search');
+    setTimeout(() => { location.href = searchUrl(); }, 600);
+  }
+  async function waitForJobList(ms) { const t0 = Date.now(); while (Date.now() - t0 < ms) { if (onJobList()) return true; await sleep(400); } return false; }
+
   async function run(opts = {}) {
+    if (!applyDlg() && !(await waitForJobList(3000))) {
+      openSearch(opts, location.pathname.startsWith('/jobs/view') ? 'On a single job page, not the job list' : 'Not on a job search list');
+      return 0;
+    }
     const max = opts.max || CFG.maxJobsPerRun;
     if (opts.input) CFG.input = opts.input;
     if (opts.autoSubmit !== undefined) CFG.autoSubmit = opts.autoSubmit;
-    S.running = true; S.stopFlag = false; window.LEA.__running = true;
+    if (opts.onStuck) CFG.onStuck = opts.onStuck;
+    S.running = true; S.stopFlag = false; window.LEA.__running = true; S.runDone = 0; S.runMax = max; S.lastRun = null; S.runTried = new Set(); S.runSkipped = new Set();
     log('run_start', { version: VERSION, max, input: CFG.input, autoSubmit: CFG.autoSubmit });
+    decide('open', `Run started - ${max} jobs`);
     await handshake();
+    if (CFG.input === 'real' && !S.native) {
+      log('hands_missing', { at: 'start' });
+      decide('issue', 'Real mouse/keyboard not running - start start-hands.bat, then press Start');
+      emit('hands_missing', { midRun: false });
+      S.running = false; window.LEA.__running = false; S.phase = 'idle';
+      log('run_end', { applied: 0, reason: 'no hands' }); emit('status', window.LEA.status());
+      return 0;
+    }
     let done = 0, emptyPages = 0;
     try {
       while (!S.stopFlag && done < max) {
@@ -683,35 +1001,126 @@
         if (S.day.date === today && S.day.count >= CFG.dailyCap) { log('daily_cap', { cap: CFG.dailyCap }); break; }
         await handlePopups();
         if (applyDlg()) { await abandon('leftover dialog'); }
+        if (!applyDlg() && !onJobList() && !(await waitForJobList(4000))) {
+          S.stopFlag = true; openSearch({ ...opts, max: max - done }, 'Left the job list'); break;
+        }
         let card = nextCard();
         for (let k = 0; k < 6 && !card; k++) { if (!(await loadMoreCards())) break; card = nextCard(); }
         if (!card) { if (++emptyPages > 3 || !(await nextListPage())) { log('no_more_jobs'); break; } continue; }
         emptyPages = 0;
         const res = await applyJob(card);
-        if (/^applied/.test(res)) done++;
+        if (/^applied/.test(res)) { done++; S.runDone = done; }
+        if (S.native) Bridge.send({ op: 'note' }, (() => { const t0 = Date.now(); return () => Date.now() - t0 > 350; })(), 1000);
         if (!S.stopFlag && done < max) { const w = rnd(...CFG.timing.betweenJobs); log('wait', { secs: Math.round(w / 1000) }); const t0 = Date.now(); while (Date.now() - t0 < w && !S.stopFlag) await sleep(500); }
       }
     } catch (e) {
       log('crash', { msg: String(e && e.message || e), stack: String(e && e.stack || '').slice(0, 400) });
     } finally {
       S.running = false; window.LEA.__running = false; S.phase = 'idle';
-      log('run_end', { applied: done });
+      S.lastRun = (S.stopFlag && done < max) ? { opts: { ...opts }, remaining: max - done, at: Date.now() } : null;
+      if (S.lastRun) decide('page', `Stopped - ${S.lastRun.remaining} jobs left (Resume to continue)`);
+      persist();
+      log('run_end', { applied: done, resumable: S.lastRun ? S.lastRun.remaining : 0 }); try { tidyLearned(); } catch (e) { } emit('status', window.LEA.status());
+      if (S.native) Bridge.send({ op: 'note' }, (() => { const t0 = Date.now(); return () => Date.now() - t0 > 350; })(), 1000);
     }
     return done;
   }
 
+  // ---------- settings / knowledge overrides from the control panel ----------
+  let BASE = PM.withProfile(GENERIC, null);
+  function applyOverrides(o = {}) {
+    const fresh = JSON.parse(JSON.stringify(BASE));
+    if (o.facts) fresh.facts = PM.mergeFacts(fresh.facts, o.facts);
+    if (o.bank) fresh.bank = o.bank;
+    if (o.concepts) fresh.concepts = o.concepts;
+    if (o.filters) fresh.filters = { ...fresh.filters, ...o.filters };
+    if (o.timing) fresh.timing = { ...fresh.timing, ...o.timing };
+    if (o.settings) Object.assign(fresh, o.settings);
+    Object.keys(CFG).forEach(k => delete CFG[k]); Object.assign(CFG, fresh);
+    CONCEPTS = CFG.concepts.map(([id, rx, a]) => ({ id, re: new RegExp(rx, 'i'), a }));
+    RX_INC = new RegExp(CFG.filters.include, 'i'); RX_EXC = new RegExp(CFG.filters.exclude, 'i');
+    log('config_applied', { sections: Object.keys(o) });
+    return true;
+  }
+  const saveOverride = (section, value) => emit('save_override', { section, value });
+
+  // ---------- active user (extension/profiles/, chosen in onboard.bat) ----------
+  function setProfile({ profile, overrides } = {}) {
+    if (S.running) return 'busy - stop the run first';
+    const ns = profile ? profile.id + ':' : '';
+    if (profile && profile.legacy && localStorage.getItem('lea_' + ns + 'seq') === null) {
+      for (const k of STATE_KEYS) { const v = localStorage.getItem('lea_' + k); if (v !== null) localStorage.setItem('lea_' + ns + k, v); }   // keep history from before users existed
+    }
+    LS.ns = ns;
+    const def = { log: [], seq: 0, learned: {}, lastRun: null, records: [], queue: [], seen: {}, jobs: [], day: { date: '', count: 0 } };
+    for (const k of STATE_KEYS) S[k] = LS.get(k, def[k]);
+    BASE = PM.withProfile(GENERIC, profile || null);
+    applyOverrides(profile ? PM.freshOverrides(overrides, profile) : {});
+    S.profileLoaded = true;
+    log('user', { id: profile ? profile.id : null, name: profile ? profile.name : null });
+    if (!profile) decide('issue', 'No user set up - run onboard.bat, add a user, then reload this tab');
+    else decide('page', 'Applying as ' + profile.name);
+    emit('status', window.LEA.status());
+    return profile ? 'user: ' + profile.name : 'no user';
+  }
+
+  // commands from the control panel (via the extension bridge)
+  const COMMANDS = {
+    start: a => window.LEA.start(a || {}),
+    stop: () => window.LEA.stop(),
+    status: () => window.LEA.status(),
+    answer: a => (a && typeof a === 'object') ? window.LEA.answer(a.a, a.by || 'you') : window.LEA.answer(a, 'you'),
+    resume: () => window.LEA.resume(),
+    exitHands: () => window.LEA.exitHands(),
+    records: () => S.records,
+    lastRun: () => S.lastRun,
+    hold: () => window.LEA.hold(),
+    config: o => applyOverrides(o),
+    profile: p => setProfile(p),
+    report: () => window.LEA.report(),
+    logs: n => S.log.slice(-(n || 300)),
+    getLearned: () => S.learned,
+    setLearned: m => { S.learned = m || {}; persist(); return true; },
+    getQueue: () => S.queue,
+    setQueue: q => { S.queue = q || []; persist(); return true; },
+    unsee: key => { delete S.seen[key]; persist(); return true; },
+    resetSeen: () => { S.seen = {}; persist(); return true; },
+    resetTries: () => { Object.keys(S.seen).forEach(k => { const r = seenRec(k); if (!r || !r.applied) delete S.seen[k]; }); persist(); return true; },
+    decisions: () => S.decisions,
+    tidy: () => tidyLearned(),
+    tidyBank: bank => tidyMap(bank || CFG.bank, true),
+    openSearch: () => { location.href = searchUrl(); return true; },
+    searchUrl: () => searchUrl(),
+    effective: () => ({ facts: CFG.facts, bank: CFG.bank, concepts: CFG.concepts, filters: CFG.filters, timing: CFG.timing, settings: pickSettings() }),
+    base: () => BASE,
+    testQuestion: q => { const f = { q, type: 'text', options: [] }; const r = resolve(f); return r ? { ...r, value: expand(r.a, f) } : { similar: similar(q) }; },
+  };
+  const pickSettings = () => ({ helper: CFG.helper || 'claude', search: CFG.search, maxJobsPerRun: CFG.maxJobsPerRun, dailyCap: CFG.dailyCap, autoSubmit: CFG.autoSubmit, input: CFG.input, onStuck: CFG.onStuck || 'wait', fillOptional: CFG.fillOptional, desktopAlert: CFG.desktopAlert !== false, pasteOver: CFG.pasteOver });
+  document.addEventListener(CHAN + ':ext', async ev => {
+    let m; try { m = JSON.parse(ev.detail); } catch (e) { return; }
+    let data, error;
+    try { const fn = COMMANDS[m.cmd]; if (!fn) throw new Error('unknown command ' + m.cmd); data = await fn(m.args); } catch (e) { error = String(e && e.message || e); }
+    emit('resp', { id: m.id, data, error });
+  });
+
   // ---------- public API ----------
   window.LEA = {
     __running: false, version: VERSION, S,
-    start(opts) { if (S.running) return 'already running'; run(opts); return 'started'; },
-    stop() { S.stopFlag = true; return 'stopping'; },
+    start(opts) { if (S.running) return 'already running'; if (!CFG.user) return 'No user is set up. Run onboard.bat, add a user (or pick one) with "Apply as this user", then reload this LinkedIn tab.'; run(opts); setTimeout(() => emit('status', window.LEA.status()), 50); return 'started'; },
+    stop() { S.stopFlag = true; emit('status', { ...window.LEA.status(), stopping: true }); return 'stopping'; },
     status() {
-      return { running: S.running, native: S.native, phase: S.phase, job: S.job && { title: S.job.title, company: S.job.company, stats: S.job.stats }, pending: S.pending && { kind: S.pending.kind, q: S.pending.q, type: S.pending.type, options: S.pending.options, error: S.pending.error, text: S.pending.text }, seq: S.seq, today: S.day, queue: S.queue.length };
+      return { user: CFG.user, lastRun: S.lastRun && { remaining: S.lastRun.remaining }, records: S.records.length, running: S.running, native: S.native, phase: S.phase, job: S.job && { title: S.job.title, company: S.job.company, stats: S.job.stats }, pending: S.pending && { hold: !!S.pending.hold, kind: S.pending.kind, q: S.pending.q, type: S.pending.type, options: S.pending.options, error: S.pending.error, text: S.pending.text }, seq: S.seq, today: S.day, queue: S.queue.length };
     },
     since(n, max = 40) { return S.log.filter(e => e.n > n).slice(0, max); },
     wait(ms = 10000) { return new Promise(r => { const t = setTimeout(r, ms); S.waiters.push(() => { clearTimeout(t); setTimeout(r, 50); }); }); },
-    answer(a) { if (!S.pending) return 'nothing pending'; S.pending.answer = a; return 'ok'; },
-    learn(q, a) { S.learned[norm(q)] = a; persist(); return 'saved'; },
+    answer(a, by = 'claude') { if (!S.pending) return 'nothing pending'; S.pending.by = by; S.pending.answer = a; return 'ok'; },
+    resume() { if (S.running) return 'already running'; if (!S.lastRun) return 'nothing to resume'; const o = { ...S.lastRun.opts, max: S.lastRun.remaining }; S.lastRun = null; persist(); return window.LEA.start(o); },
+    async exitHands() { if (S.running) { S.stopFlag = true; await sleep(1500); } if (!S.native && !(await handshake())) return 'hands not running'; await Bridge.send({ op: 'exit' }, (() => { const t0 = Date.now(); return () => Date.now() - t0 > 500; })(), 1200); S.native = false; log('hands_exit', {}); return 'hands closed'; },
+    hold() { if (!S.pending) return 'nothing pending'; S.pending.hold = true; if (S.job) S.job.humanInLoop = true; log('help_hold', { from: 'claude/panel' }); emit('help_hold', {}); return 'holding'; },
+    learn(q, a) { S.learned[norm(q)] = a; persist(); emit('learned', { q: norm(q), a }); return 'saved'; },
+    alias(q, toQuestionOrRule) { const t = String(toQuestionOrRule); const ref = /^@[QRF]:/.test(t) ? t : (CFG.concepts.some(c => c[0] === t) ? '@R:' + t : '@Q:' + norm(t)); S.learned[norm(q)] = ref; persist(); return ref; },
+    similar: q => similar(q),
+    applyOverrides, saveOverride,
     addConcept(id, rx, a) { CFG.concepts.unshift([id, rx, a]); CONCEPTS = CFG.concepts.map(([i, r, x]) => ({ id: i, re: new RegExp(r, 'i'), a: x })); return CONCEPTS.length; },
     skipped() { return Object.entries(S.seen).filter(([k, v]) => String(v).startsWith('skip:')).map(([k, v]) => k + ' -> ' + v.slice(5)); },
     report() {
@@ -724,5 +1133,17 @@
     _debug: { detect, questions, resolve, fitOption, listCards, nextCard, handshake },
   };
   log('loaded', { version: VERSION });
+  emit('ready', { version: VERSION, url: location.pathname });
+  (async () => {
+    const pr = LS.get('pendingRun', null, true);
+    if (!pr || Date.now() - pr.at > 3 * 60 * 1000) return;
+    LS.set('pendingRun', null, true);
+    for (let i = 0; i < 40 && !S.profileLoaded; i++) await sleep(250);   // wait for the active user's profile
+    if (!CFG.user || (pr.user && CFG.user.id !== pr.user)) { log('resume_pending_cancelled', { reason: 'different or no user' }); return; }
+    log('resume_pending', { max: pr.opts && pr.opts.max });
+    await sleep(600);
+    if (await waitForJobList(20000)) window.LEA.start(pr.opts || {});
+    else { log('open_search_failed', { path: location.pathname }); decide('issue', 'Job search did not load - start again from the panel'); }
+  })();
   return 'LEA ' + VERSION + ' loaded';
 })();

@@ -1,0 +1,253 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Easy Apply Copilot</title>
+<script src="theme.js"></script>
+<link rel="stylesheet" href="panel.css">
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-run" viewBox="0 0 24 24"><path d="M3 12h4l3-8 4 16 3-8h4"/></symbol>
+    <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></symbol>
+    <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></symbol>
+    <symbol id="i-book" viewBox="0 0 24 24"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z"/><path d="M4 20.5A2.5 2.5 0 0 0 6.5 23H20v-5"/></symbol>
+    <symbol id="i-inbox" viewBox="0 0 24 24"><path d="M3 13l3-8h12l3 8v6a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/><path d="M3 13h5l1.5 3h5L16 13h5"/></symbol>
+    <symbol id="i-terminal" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9l3 3-3 3M13 15h4"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.5v15l12-7.5z" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-external" viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></symbol>
+    <symbol id="i-monitor" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18h0"/></symbol>
+    <symbol id="i-briefcase" viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M3 13h18"/></symbol>
+    <symbol id="i-layers" viewBox="0 0 24 24"><path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+    <symbol id="i-mouse" viewBox="0 0 24 24"><rect x="6" y="3" width="12" height="18" rx="6"/><path d="M12 7v3"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a1 1 0 0 1 1-1h10"/></symbol>
+    <symbol id="i-skip" viewBox="0 0 24 24"><path d="M5 5l9 7-9 7zM18 5v14"/></symbol>
+    <symbol id="i-mute" viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4zM17 9l4 6M21 9l-4 6"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14.6-4.5L4 8M4 4v4h4M4 13a8 8 0 0 0 14.6 4.5L20 16M20 20v-4h-4"/></symbol>
+  </defs>
+</svg>
+
+<div class="app">
+  <aside class="side">
+    <div class="brand">
+      <div class="logo"><svg><use href="#i-briefcase"/></svg></div>
+      <div><div class="brand-name">Easy Apply</div><div class="brand-sub">Copilot <span id="ver"></span></div></div>
+    </div>
+    <div id="userBox" class="userbox" title="The person this copilot applies as. Add or switch users with onboard.bat in the project folder.">
+      <svg><use href="#i-user"/></svg><div><div id="userName" class="user-name">...</div><div id="userSub" class="user-sub"></div></div>
+    </div>
+    <nav id="tabs" class="nav">
+      <button data-tab="run" class="on"><svg><use href="#i-run"/></svg><span>Run</span></button>
+      <button data-tab="settings"><svg><use href="#i-sliders"/></svg><span>Settings</span></button>
+      <button data-tab="profile"><svg><use href="#i-user"/></svg><span>Profile</span></button>
+      <button data-tab="knowledge"><svg><use href="#i-book"/></svg><span>Knowledge</span></button>
+      <button data-tab="queue"><svg><use href="#i-inbox"/></svg><span>Queue</span><b id="qCount" class="count hidden">0</b></button>
+      <button data-tab="logs"><svg><use href="#i-terminal"/></svg><span>Logs</span></button>
+    </nav>
+    <div class="side-foot">
+      <div class="theme" role="group" aria-label="Theme">
+        <button data-theme-set="light" title="Light"><svg><use href="#i-sun"/></svg></button>
+        <button data-theme-set="system" title="Match Windows"><svg><use href="#i-monitor"/></svg></button>
+        <button data-theme-set="dark" title="Dark"><svg><use href="#i-moon"/></svg></button>
+      </div>
+      <div class="hint">Stop anytime: <kbd>Ctrl</kbd><kbd>Alt</kbd><kbd>S</kbd></div>
+    </div>
+  </aside>
+
+  <div class="main">
+    <header class="top">
+      <div class="conn"><span id="dot" class="dot"></span><span id="connText">Not connected</span></div>
+      <div class="actions">
+        <button id="btnFocus" class="btn ghost"><svg><use href="#i-external"/></svg>LinkedIn tab</button>
+        <button id="btnExitHands" class="btn ghost" title="Closes the hands program (real mouse/keyboard) and its island"><svg><use href="#i-external"/></svg>Exit hands</button>
+        <button id="btnStop" class="btn danger" disabled><svg><use href="#i-stop"/></svg>Stop</button>
+        <button id="btnResume" class="btn ghost hidden"><svg><use href="#i-play"/></svg>Resume</button>
+        <button id="btnStart" class="btn primary"><svg><use href="#i-play"/></svg>Start run</button>
+      </div>
+    </header>
+
+    <section id="stuck" class="stuck hidden">
+      <div class="stuck-icon"><svg><use href="#i-alert"/></svg></div>
+      <div class="stuck-body">
+        <div class="stuck-head"><span class="eyebrow">Needs you</span><span id="stuckWhere" class="muted"></span><span id="stuckTimer" class="timer"></span></div>
+        <div id="stuckQ" class="stuck-q"></div>
+        <div id="stuckOpts" class="opts"></div>
+        <div id="stuckSame" class="same hidden"><span class="muted xs">Same question as one you already answered?</span><div id="stuckSameList" class="opts"></div></div>
+        <div class="stuck-row">
+          <input id="stuckInput" placeholder="Type an answer and press Enter">
+          <button id="stuckSend" class="btn primary">Answer</button>
+        </div>
+        <div class="stuck-row small-actions">
+          <button id="stuckCopy" class="btn ghost sm"><svg><use href="#i-copy"/></svg>Copy for Claude</button>
+          <button id="stuckHold" class="btn ghost sm hidden" title="Keeps the script waiting while you think - no time limit">Hold</button>
+          <button id="stuckSkip" class="btn ghost sm"><svg><use href="#i-skip"/></svg>Skip this job</button>
+          <button id="stuckMute" class="btn ghost sm"><svg><use href="#i-mute"/></svg>Mute</button>
+          <span class="muted xs">Answers are saved to your knowledge bank; the run continues from the same spot.</span>
+        </div>
+      </div>
+    </section>
+
+    <main class="content">
+      <!-- RUN -->
+      <section id="tab-run" class="tab">
+        <div class="page-head"><h1>Run</h1><p>Start a batch from the LinkedIn search that's open in Chrome.</p></div>
+        <div class="stats">
+          <div class="stat"><div class="stat-k"><svg><use href="#i-run"/></svg>Status</div><div id="stState" class="stat-v">idle</div></div>
+          <div class="stat wide"><div class="stat-k"><svg><use href="#i-briefcase"/></svg>Current job</div><div id="stJob" class="stat-v sm">-</div></div>
+          <div class="stat"><div class="stat-k"><svg><use href="#i-layers"/></svg>Page</div><div id="stPage" class="stat-v sm">-</div></div>
+          <div class="stat"><div class="stat-k"><svg><use href="#i-check"/></svg>Applied today</div><div id="stToday" class="stat-v">0</div></div>
+          <div class="stat"><div class="stat-k"><svg><use href="#i-mouse"/></svg>Input</div><div id="stInput" class="stat-v sm">-</div></div>
+        </div>
+
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-head"><h2>This run</h2></div>
+            <div class="form-grid">
+              <label>Jobs to apply<input id="runMax" type="number" min="1" max="100"></label>
+              <label>When stuck<select id="runStuck"><option value="wait">Wait for me</option><option value="skip">Save job, move on</option></select></label>
+              <label>Mouse &amp; keyboard<select id="runInput"><option value="real">Real mouse only</option><option value="auto">Real, else in-page</option><option value="dom">In-page only</option></select></label>
+              <label>Submit<select id="runSubmit"><option value="true">Submit</option><option value="false">Dry run (discard)</option></select></label>
+            </div>
+            <p class="note">Open a LinkedIn jobs search with the Easy Apply filter first, and start <code>start-hands.bat</code> for the real mouse and keyboard.</p>
+          </div>
+          <div class="card">
+            <div class="card-head"><h2>Live decisions</h2><button id="btnResetTries" class="btn ghost sm" title="Lets jobs that failed or were abandoned be tried again"><svg><use href="#i-refresh"/></svg>Retry failed jobs</button></div>
+            <div id="decList" class="declist"><div class="empty">Nothing yet - start a run.</div></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head"><h2>Recent jobs</h2><button id="btnRefreshJobs" class="btn ghost sm"><svg><use href="#i-refresh"/></svg>Refresh</button></div>
+          <div id="sumLine" class="note"></div>
+          <div class="table-wrap"><table id="jobsTable"><thead><tr><th>Company</th><th>Result</th><th>Answered automatically</th><th>Time</th></tr></thead><tbody></tbody></table></div>
+        </div>
+      </section>
+
+      <!-- SETTINGS -->
+      <section id="tab-settings" class="tab hidden">
+        <div class="page-head"><h1>Settings</h1><p>How each run behaves. Saved settings apply immediately, even mid-run.</p></div>
+        <div class="card">
+          <div class="card-head"><h2>Running</h2></div>
+          <div class="form-grid three">
+            <label>Jobs per run<input id="setMax" type="number" min="1"></label>
+            <label>Daily cap<input id="setCap" type="number" min="1"></label>
+            <label>When stuck<select id="setStuck"><option value="wait">Wait for an answer</option><option value="skip">Save job, move on</option></select></label>
+            <label>Who answers when it's stuck<select id="setHelper"><option value="claude">Claude helps (copy a message for Claude)</option><option value="me">I answer myself (no Claude)</option></select></label>
+            <label>Wait for an answer (minutes, 0 = forever)<input id="setHelpMin" type="number" min="0" step="0.5"></label>
+            <label>Pause between jobs, min (s)<input id="setGapMin" type="number" min="0" step="0.1"></label>
+            <label>Pause between jobs, max (s)<input id="setGapMax" type="number" min="0" step="0.1"></label>
+            <label>Input<select id="setInput"><option value="real">Real mouse only (stop if hands aren't running)</option><option value="auto">Real if available, else in-page</option><option value="dom">In-page only</option></select></label>
+            <label>Submit<select id="setSubmit"><option value="true">Submit</option><option value="false">Dry run</option></select></label>
+            <label>Paste answers longer than (chars)<input id="setPaste" type="number" min="0"></label>
+            <label>Retry a failed job, up to (times)<input id="setTries" type="number" min="1" max="5"></label>
+          </div>
+          <div class="toggles">
+            <label class="toggle"><input id="setOptional" type="checkbox"><span class="track"></span><span>Fill optional questions too (ask if unknown)</span></label>
+            <label class="toggle"><input id="setDesktop" type="checkbox"><span class="track"></span><span>Desktop popup + beep from the hands when stuck</span></label>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-head"><h2>Default job search</h2><button id="btnOpenSearch" class="btn ghost sm"><svg><use href="#i-external"/></svg>Open it now</button></div>
+          <div class="form-grid three">
+            <label>Keywords<input id="srchKw" placeholder="AI Engineer"></label>
+            <label>Location<input id="srchLoc" placeholder="India"></label>
+            <label>Sort by<select id="srchSort"><option value="DD">Most recent</option><option value="R">Most relevant</option></select></label>
+            <label>Date posted<select id="srchPosted"><option value="">Any time</option><option value="r86400">Past 24 hours</option><option value="r604800">Past week</option><option value="r2592000">Past month</option></select></label>
+            <label>Workplace<select id="srchWork"><option value="">Any</option><option value="1">On-site</option><option value="2">Remote</option><option value="3">Hybrid</option><option value="2,3">Remote or hybrid</option></select></label>
+          </div>
+          <p class="note">If a run is started while Chrome isn't on a job list (a company page, a single job, the feed), the script opens this search first (Easy Apply only) and then starts.</p>
+        </div>
+        <div class="card">
+          <div class="card-head"><h2>Which jobs</h2></div>
+          <label>Apply to titles matching (regex)<textarea id="setInclude" rows="2"></textarea></label>
+          <label>Skip titles matching (regex)<textarea id="setExclude" rows="2"></textarea></label>
+          <div class="inline-test"><input id="titleTest" placeholder="Test a job title, e.g. Senior GenAI Engineer"><span id="titleTestOut" class="muted"></span></div>
+        </div>
+        <div class="savebar"><button id="btnResetSettings" class="btn ghost">Reset to defaults</button><button id="btnSaveSettings" class="btn primary">Save settings</button></div>
+      </section>
+
+      <!-- PROFILE -->
+      <section id="tab-profile" class="tab hidden">
+        <div class="page-head"><h1>Profile</h1><p>Facts used in your answers. Salary, notice period and links update every answer that uses them.</p></div>
+        <div class="card"><div class="card-head"><h2>Basics</h2></div><div class="form-grid three" id="profBasics"></div></div>
+        <div class="card"><div class="card-head"><h2>Address &amp; links</h2></div><div class="form-grid three" id="profAddr"></div></div>
+        <div class="card"><div class="card-head"><h2>Long answers</h2></div><div id="profLong" class="stack"></div></div>
+        <div class="savebar"><button id="btnResetProfile" class="btn ghost">Reset to defaults</button><button id="btnSaveProfile" class="btn primary">Save profile</button></div>
+      </section>
+
+      <!-- KNOWLEDGE -->
+      <section id="tab-knowledge" class="tab hidden">
+        <div class="page-head"><h1>Knowledge</h1><p>Everything the script uses to answer questions.</p></div>
+        <nav class="seg" id="ksub">
+          <button data-k="bank" class="on">Answers</button>
+          <button data-k="rules">Rules</button>
+          <button data-k="learned">Learned in runs</button>
+          <button data-k="test">Test a question</button>
+          <button data-k="raw">Advanced</button>
+        </nav>
+        <div id="k-bank" class="ksec card">
+          <div class="toolbar"><input id="bankSearch" class="search" placeholder="Search questions or answers"><button id="bankTidy" class="btn ghost" title="Removes answers that a rule already gives, and turns re-worded copies into links to the original">Merge duplicates</button><button id="bankAdd" class="btn ghost">+ Add answer</button><button id="bankSave" class="btn primary">Save answers</button></div>
+          <pre id="tidyOut" class="out hidden"></pre>
+          <p class="note">Exact question (lowercase, no ? or *) &rarr; answer. Checked before rules. <code>@F:key</code> uses a value from your Profile.</p>
+          <div class="table-wrap"><table id="bankTable"><thead><tr><th>Question</th><th>Answer</th><th></th></tr></thead><tbody></tbody></table></div>
+        </div>
+        <div id="k-rules" class="ksec card hidden">
+          <div class="toolbar"><span class="grow"></span><button id="ruleAdd" class="btn ghost">+ Add rule</button><button id="rulesSave" class="btn primary">Save rules</button></div>
+          <p class="note">Pattern rules run top to bottom; the first match wins. Answers can be text, a Profile value like <code>@F:current_ctc</code>, or <code>@HIGHEST</code> <code>@DECLINE</code> <code>@DOB</code> <code>@SUMMARY</code> <code>@PROJECT</code> <code>@SKILLS</code> <code>@HEADLINE</code> <code>@SKIP</code>.</p>
+          <div class="table-wrap"><table id="rulesTable"><thead><tr><th></th><th>Name</th><th>Pattern (regex)</th><th>Answer</th><th></th></tr></thead><tbody></tbody></table></div>
+        </div>
+        <div id="k-learned" class="ksec card hidden">
+          <div class="toolbar"><span class="grow"></span><button id="learnedReload" class="btn ghost">Reload</button><button id="learnedPromote" class="btn primary">Move all to Answers</button></div>
+          <p class="note">Answers given during runs (by you or Claude). They're already in use; moving them makes them permanent and exportable.
+            Every answer given by a person is also written to <code>kb/update_question_bank.md</code> for Claude to fold into the knowledge bank later <span id="recPending" class="muted"></span>.</p>
+          <div class="table-wrap"><table id="learnedTable"><thead><tr><th>Question</th><th>Answer</th><th></th></tr></thead><tbody></tbody></table></div>
+        </div>
+        <div id="k-test" class="ksec card hidden">
+          <div class="toolbar"><input id="testQ" class="search" placeholder="Paste a question exactly as LinkedIn shows it"><button id="testBtn" class="btn primary">Test</button></div>
+          <pre id="testOut" class="out"></pre>
+        </div>
+        <div id="k-raw" class="ksec card hidden">
+          <p class="note">Everything you changed from the defaults (settings, profile, answers, rules). Invalid JSON is rejected.</p>
+          <textarea id="rawJson" rows="22" spellcheck="false" class="code"></textarea>
+          <div class="savebar">
+            <button id="rawExport" class="btn ghost">Export file</button>
+            <label class="btn ghost filebtn">Import file<input id="rawImport" type="file" accept=".json"></label>
+            <button id="rawReset" class="btn danger">Reset all</button>
+            <button id="rawSave" class="btn primary">Save JSON</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- QUEUE -->
+      <section id="tab-queue" class="tab hidden">
+        <div class="page-head"><h1>Queue</h1><p>Questions from jobs the script saved and skipped. Answer them and the job is retried next run.</p></div>
+        <div class="toolbar"><span class="grow"></span><button id="queueReload" class="btn ghost">Reload</button><button id="queueClear" class="btn danger">Clear queue</button></div>
+        <div id="queueList"></div>
+      </section>
+
+      <!-- LOGS -->
+      <section id="tab-logs" class="tab hidden">
+        <div class="page-head"><h1>Logs</h1><p>Everything the script reads, decides and does.</p></div>
+        <div class="toolbar">
+          <select id="logFilter" class="auto"><option value="key">Key events</option><option value="all">Everything</option><option value="q">Questions only</option></select>
+          <label class="toggle compact"><input id="logPause" type="checkbox"><span class="track"></span><span>Pause</span></label>
+          <span class="grow"></span>
+          <button id="logClear" class="btn ghost">Clear view</button><button id="logExport" class="btn ghost">Export</button>
+        </div>
+        <div id="logView" class="log"></div>
+      </section>
+    </main>
+  </div>
+</div>
+<div id="toast" class="toast hidden"></div>
+<script src="config.js"></script>
+<script src="profile-merge.js"></script>
+<script src="panel.js"></script>
+</body>
+</html>
