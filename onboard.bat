@@ -1,4 +1,3 @@
 @echo off
-rem Easy Apply Copilot - add, edit or switch the person the copilot applies as
-powershell -NoProfile -ExecutionPolicy Bypass -STA -File "%~dp0onboarding\onboard.ps1"
-if errorlevel 1 pause
+REM Users are now managed in the control panel (Users page). This opens it.
+call "%~dp0start.bat"

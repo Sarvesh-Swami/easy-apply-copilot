@@ -12,6 +12,7 @@
 
 param(
     [switch]$DryRun,
+    [switch]$NoPanel,
     [string]$LogFile = (Join-Path (Split-Path $PSScriptRoot -Parent) 'logs\hands.log')
 )
 $ErrorActionPreference = 'Stop'
@@ -33,6 +34,15 @@ $script:mutex = New-Object System.Threading.Mutex($false, 'Local\EasyApplyCopilo
 $got = $false
 try { $got = $script:mutex.WaitOne(0) } catch [System.Threading.AbandonedMutexException] { $got = $true }
 if (-not $got) {
+    # Already running: just open its control panel again (start.bat twice = reopen the panel).
+    try {
+        $appInfo = Get-Content -Raw (Join-Path (Split-Path $PSScriptRoot -Parent) 'extension\profiles\app.json') | ConvertFrom-Json
+        $u = "http://localhost:$($appInfo.port)/"
+        $ch = @("$env:ProgramFiles\Google\Chrome\Application\chrome.exe", "${env:ProgramFiles(x86)}\Google\Chrome\Application\chrome.exe", "$env:LOCALAPPDATA\Google\Chrome\Application\chrome.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
+        if ($ch) { Start-Process $ch "--app=$u" } else { Start-Process $u }
+        Write-Host 'Easy Apply Copilot is already running - opened its control panel.' -ForegroundColor Yellow
+        exit 0
+    } catch {}
     $other = $null
     try { $other = Get-Process -Id ([int](Get-Content $pidFile -ErrorAction Stop | Select-Object -First 1)) -ErrorAction Stop } catch {}
     Add-Type -AssemblyName System.Windows.Forms
@@ -149,7 +159,7 @@ public static class LeaNative {
             if (i < steps) { x += r.NextDouble() * 1.2 - 0.6; y += r.NextDouble() * 1.2 - 0.6; }
             LPoint c; GetCursorPos(out c);
             if (c.X <= 2 && c.Y <= 2) return 1;
-            if (StopHotkey()) return 3;
+            if (StopHotkey() || Frozen) return 3;
             if (Math.Abs(c.X - lx) > 40 || Math.Abs(c.Y - ly) > 40) return 2;
             lx = (int)Math.Round(x); ly = (int)Math.Round(y); SetCursorPos(lx, ly);
             long due = (long)(durMs * u); while (sw.ElapsedMilliseconds < due) Thread.Sleep(1);
@@ -164,6 +174,7 @@ public static class LeaNative {
     [DllImport("user32.dll")] static extern short GetAsyncKeyState(int vk);
     public static bool CtrlAlt(int vk) { return (GetAsyncKeyState(0x11) & 0x8000) != 0 && (GetAsyncKeyState(0x12) & 0x8000) != 0 && (GetAsyncKeyState(vk) & 0x8000) != 0; }
     public static bool IslandHotkey() { return (GetAsyncKeyState(0x11) & 0x8000) != 0 && (GetAsyncKeyState(0x12) & 0x8000) != 0 && (GetAsyncKeyState(0x49) & 0x8000) != 0; }
+    public static volatile bool Frozen;   // set by Ctrl+Alt+S / Exit: every movement and click stops at once
     public static bool StopHotkey() { return (GetAsyncKeyState(0x11) & 0x8000) != 0 && (GetAsyncKeyState(0x12) & 0x8000) != 0 && (GetAsyncKeyState(0x53) & 0x8000) != 0; }
     public static void Wheel(int delta) { INPUT i = new INPUT(); i.type = 0; i.u.mi.dwFlags = 0x0800; i.u.mi.mouseData = (uint)delta; Send(i); }
 }
@@ -481,7 +492,7 @@ function Move-Human([double]$tx, [double]$ty) {
 
 function Click-Human {
     Nap (Rnd 50 140)                                          # settle before pressing
-    if ($DryRun) { return }
+    if ($DryRun -or [LeaNative]::Frozen -or [LeaNative]::StopHotkey()) { return }
     [LeaNative]::MouseDown(); Nap (Rnd 55 135); [LeaNative]::MouseUp()
 }
 
@@ -490,7 +501,7 @@ function Type-Human([string]$text, [bool]$selectAll) {
     if ($selectAll) { [LeaNative]::VkDown(0x11); Nap (Rnd 30 70); [LeaNative]::VkDown(0x41); Nap (Rnd 30 60); [LeaNative]::VkUp(0x41); Nap (Rnd 20 50); [LeaNative]::VkUp(0x11); Nap (Rnd 120 260) }
     foreach ($ch in $text.ToCharArray()) {
         if ('corner' -eq (Test-Abort)) { return 'corner' }
-        if ([LeaNative]::StopHotkey()) { return 'hotkey' }
+        if ([LeaNative]::StopHotkey() -or [LeaNative]::Frozen) { return 'hotkey' }
         if ($ch -eq "`n") { [LeaNative]::VkDown(0x0D); [LeaNative]::VkUp(0x0D) } else { [LeaNative]::Char($ch) }
         $d = Rnd 45 140
         if ($ch -eq ' ' -or $ch -eq ',' -or $ch -eq '.') { $d += Rnd 20 90 }
@@ -621,6 +632,8 @@ function Write-QuestionRecord($rec) {
 }
 function Exit-Hands([string]$why) {
     Log "hands closing ($why)" 'Yellow'
+    try { $Shared.listener.Stop() } catch {}
+    try { Remove-Item (Join-Path $script:ProfDir 'app.json') -ErrorAction SilentlyContinue } catch {}
     try { [LeaIsland]::Passthrough($true) } catch {}
     try { $script:mutex.ReleaseMutex() } catch {}
     try { Remove-Item $pidFile -ErrorAction SilentlyContinue } catch {}
@@ -637,10 +650,71 @@ function Remember($obj, $hwnd) {
     if ($hwnd) { $script:lastHwnd = $hwnd }
 }
 function Stop-Run {
-    Log 'Ctrl+Alt+S pressed - stopping the run' 'Yellow'
+    # Freeze first: the movement in progress ends now and every further command of this run is refused,
+    # then tell the script (through the app; the pointer signal only when the extension is not connected).
+    [LeaNative]::Frozen = $true; $Shared.frozenRun = $Shared.lastRunId
+    Queue-ExtCmd 'stop'
+    Log 'Ctrl+Alt+S - stopped. Nothing more is clicked or typed; Resume continues from the same spot.' 'Yellow'
     $script:stoppedAt = Get-Date; Update-Island $null $null; [System.Windows.Forms.Application]::DoEvents()
-    $t = Get-Date; while ([LeaNative]::StopHotkey() -and ((Get-Date) - $t).TotalSeconds -lt 3) { Nap 30 }   # wait until the keys are released
-    if (Send-Signal 'stop') { Log 'stop signal sent to the brain (it discards the open form and ends the run)' 'Yellow' }
+    $extOn = $Shared.extSeen -gt 0 -and ([DateTime]::UtcNow.Ticks - [long]$Shared.extSeen) -lt 60000000
+    if (-not $extOn) { [LeaNative]::Frozen = $false; [void](Send-Signal 'stop'); [LeaNative]::Frozen = $true }
+    $t = Get-Date; while ([LeaNative]::StopHotkey() -and ((Get-Date) - $t).TotalSeconds -lt 3) { Nap 30 }   # don't trigger twice
+}
+
+
+# --- control panel + app server ---------------------------------------------------
+# The panel is served from http://localhost:<port>/ by hands\server.ps1 on its own thread.
+# Settings live only in extension\profiles\*.json; the Chrome extension fetches commands from here.
+$script:Root = Split-Path $PSScriptRoot -Parent
+$script:ProfDir = Join-Path $script:Root 'extension\profiles'
+New-Item -ItemType Directory -Force $script:ProfDir | Out-Null
+$Shared = [hashtable]::Synchronized(@{})
+$Shared.root = $script:Root; $Shared.version = '0.6.0'
+$Shared.key = [guid]::NewGuid().ToString('N') + [guid]::NewGuid().ToString('N')
+$Shared.cmds = [System.Collections.ArrayList]::Synchronized((New-Object System.Collections.ArrayList))
+$Shared.events = [System.Collections.ArrayList]::Synchronized((New-Object System.Collections.ArrayList))
+$Shared.results = [hashtable]::Synchronized(@{})
+$Shared.cmdSeq = 0; $Shared.evSeq = 0; $Shared.extSeen = 0; $Shared.statusAt = 0; $Shared.readyAt = 0
+$Shared.exit = $false; $Shared.openUrl = $null; $Shared.extVersion = ''
+$Shared.frozenRun = 0; $Shared.lastRunId = 0
+$Shared.qbHeader = $script:qbHeader
+function Queue-ExtCmd([string]$cmd) {
+    $id = [long]$Shared.cmdSeq + 1; $Shared.cmdSeq = $id
+    [void]$Shared.cmds.Add(@{ id = $id; target = 'page'; cmd = $cmd; args = $null; t = [DateTime]::UtcNow.Ticks })
+}
+function Find-Chrome {
+    foreach ($k in 'HKCU:\Software\Microsoft\Windows\CurrentVersion\App Paths\chrome.exe', 'HKLM:\Software\Microsoft\Windows\CurrentVersion\App Paths\chrome.exe') {
+        try { $v = (Get-ItemProperty -Path $k -ErrorAction Stop).'(default)'; if ($v -and (Test-Path $v)) { return $v } } catch {}
+    }
+    foreach ($c in "$env:ProgramFiles\Google\Chrome\Application\chrome.exe", "${env:ProgramFiles(x86)}\Google\Chrome\Application\chrome.exe", "$env:LOCALAPPDATA\Google\Chrome\Application\chrome.exe") { if (Test-Path $c) { return $c } }
+    return $null
+}
+function Open-InChrome([string]$url, [bool]$asApp) {
+    $c = Find-Chrome
+    if ($c) { if ($asApp) { Start-Process $c "--app=$url" } else { Start-Process $c $url } } else { Start-Process $url }
+}
+function Open-Panel { Open-InChrome "http://localhost:$($Shared.port)/" $true; Log "control panel opened (http://localhost:$($Shared.port)/  - reopen any time with Ctrl+Alt+P)" 'Cyan' }
+function Start-AppServer {
+    $l = $null; $port = $null
+    foreach ($p in 47615..47640) {
+        $l = New-Object System.Net.HttpListener; $l.Prefixes.Add("http://localhost:$p/")
+        try { $l.Start(); $port = $p; break } catch { try { $l.Close() } catch {}; $l = $null }
+    }
+    if (-not $port) { throw 'Could not open a local port for the control panel (47615-47640 are all busy).' }
+    $Shared.listener = $l; $Shared.port = $port
+    $info = '{"port":' + $port + ',"key":"' + $Shared.key + '","pid":' + $PID + ',"version":"' + $Shared.version + '"}'
+    [System.IO.File]::WriteAllText((Join-Path $script:ProfDir 'app.json'), $info, (New-Object System.Text.UTF8Encoding $false))
+    $rs = [runspacefactory]::CreateRunspace(); $rs.Open()
+    $ps = [powershell]::Create(); $ps.Runspace = $rs
+    [void]$ps.AddScript([System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'server.ps1'))).AddArgument($Shared)
+    $script:serverPs = $ps; $script:serverHandle = $ps.BeginInvoke()
+}
+function Check-AppServer {
+    if ($script:serverHandle -and $script:serverHandle.IsCompleted -and -not $script:serverReported) {
+        $script:serverReported = $true
+        $errs = @($script:serverPs.Streams.Error | ForEach-Object { $_.ToString() }) -join ' | '
+        Log ("control panel server stopped: " + $errs + " (see logs\server.log)") 'Red'
+    }
 }
 
 # --- "stuck" alert: popup on top of everything + beep for up to 15 s ---------------
@@ -740,7 +814,9 @@ function Update-Alert([bool]$active, [string]$title, $hwnd) {
 }
 
 # --- main loop -------------------------------------------------------------------
-Log ("hands started{0}. Waiting for commands from the brain... (stop the run: Ctrl+Alt+S, show island: Ctrl+Alt+I, quit hands: mouse to top-left corner)" -f $(if ($DryRun) { ' [DRY RUN]' } else { '' })) 'Green'
+Start-AppServer
+if (-not $NoPanel) { Open-Panel }
+Log ("hands started{0}. Waiting for commands from the brain... (stop the run: Ctrl+Alt+S, control panel: Ctrl+Alt+P, island: Ctrl+Alt+I, quit: Exit in the panel or Ctrl+Alt+Q)" -f $(if ($DryRun) { ' [DRY RUN]' } else { '' })) 'Green'
 $lastId = -1; $lastSid = ''; $script:lastHwnd = $null; $idle = 0
 while ($true) {
     $script:lastSet = $null
@@ -751,8 +827,12 @@ while ($true) {
     if ($act -eq 'resume' -or [LeaNative]::CtrlAlt(0x52)) {
         Log 'resume requested (island button / Ctrl+Alt+R)' 'Green'; $script:stoppedAt = $null
         $t = Get-Date; while ([LeaNative]::CtrlAlt(0x52) -and ((Get-Date) - $t).TotalSeconds -lt 2) { Nap 30 }
-        [void](Send-Signal 'resume')
+        Queue-ExtCmd 'resume'
     }
+    if ($Shared.exit) { Exit-Hands 'Exit pressed in the control panel' }
+    if ($Shared.openUrl) { $u = [string]$Shared.openUrl; $Shared.openUrl = $null; Open-InChrome $u $false; Log "opened $u" }
+    if ([LeaNative]::CtrlAlt(0x50)) { Open-Panel; $t = Get-Date; while ([LeaNative]::CtrlAlt(0x50) -and ((Get-Date) - $t).TotalSeconds -lt 2) { Nap 30 } }
+    Check-AppServer
     if ([LeaNative]::IslandHotkey()) { [LeaIsland]::ShowIsland(); Log 'island shown (Ctrl+Alt+I)'; $t = Get-Date; while ([LeaNative]::IslandHotkey() -and ((Get-Date) - $t).TotalSeconds -lt 2) { Nap 30 } }
     $p = Cursor; if ($p.X -le 2 -and $p.Y -le 2) { Stop-All 'corner' }
     $found = [LeaNative]::FindLeaWindow()
@@ -767,6 +847,12 @@ while ($true) {
     if ($cmd.sid -ne $lastSid) { $lastSid = $cmd.sid; $lastId = -1 }      # page (re)loaded -> new id sequence
     if ($cmd.id -le $lastId) { Nap 40; continue }                         # stale or repeated title -> never replay
     $lastId = $cmd.id
+    $runId = [long]$(if ($cmd.run) { $cmd.run } else { 0 })
+    if ([LeaNative]::Frozen) {
+        if ($runId -gt $Shared.frozenRun) { [LeaNative]::Frozen = $false; $script:stoppedAt = $null; Log 'new run started - hands active again' 'Green' }
+        elseif ($cmd.op -ne 'note' -and $cmd.op -ne 'record' -and $cmd.op -ne 'exit') { Log "#$($cmd.id) $($cmd.op) ignored - stopped (Ctrl+Alt+S)" 'DarkGray'; continue }
+    }
+    if ($runId) { $Shared.lastRunId = $runId }
     Remember $cmd $hwnd; Update-Island $cmd.st $null
     if ($cmd.op -eq 'note') { continue }
     if ($cmd.op -eq 'record') { Write-QuestionRecord $cmd.rec; continue }
@@ -801,7 +887,7 @@ while ($true) {
             'key'   { Press ([string]$cmd.key) }
             'keys'  { foreach ($k in $cmd.keys) { Press ([string]$k); Nap (Rnd 90 220) } }
             'paste' {
-                if (-not $DryRun) {
+                if (-not $DryRun -and -not [LeaNative]::Frozen) {
                     [System.Windows.Forms.Clipboard]::SetText([string]$cmd.text)
                     if ($cmd.selectAll) { [LeaNative]::VkDown(0x11); Nap (Rnd 30 70); [LeaNative]::VkDown(0x41); Nap (Rnd 30 60); [LeaNative]::VkUp(0x41); Nap (Rnd 20 50); [LeaNative]::VkUp(0x11); Nap (Rnd 150 300) }
                     [LeaNative]::VkDown(0x11); Nap (Rnd 30 70); [LeaNative]::VkDown(0x56); Nap (Rnd 30 60); [LeaNative]::VkUp(0x56); Nap (Rnd 20 50); [LeaNative]::VkUp(0x11)
@@ -817,7 +903,7 @@ while ($true) {
             default { Log "#$($cmd.id) unknown op '$($cmd.op)'" 'Yellow' }
         }
         if ('corner' -eq $res) { Stop-All 'corner' }
-        if ('hotkey' -eq $res) { Stop-Run; continue }
+        if ('hotkey' -eq $res) { if (-not $script:stoppedAt) { Stop-Run }; continue }
         if ('user-moved' -eq $res) { Log "#$($cmd.id) $($cmd.op) cancelled - you moved the mouse (brain will retry or fall back)" 'Yellow'; continue }
         $ms = [int]((Get-Date) - $t0).TotalMilliseconds
         $what = switch ($cmd.op) { 'paste' { 'paste ' + ([string]$cmd.text).Length + ' chars' } 'type' { '"' + ([string]$cmd.text).Substring(0, [Math]::Min(30, ([string]$cmd.text).Length)) + '"' } 'key' { $cmd.key } 'keys' { ($cmd.keys -join ',') } 'wheel' { "$($cmd.notches) notches at ($($cmd.x),$($cmd.y))" } default { "($($cmd.x),$($cmd.y)) -> screen ($([int]($vr.Left + $cmd.x * $scale)),$([int]($vr.Top + $cmd.y * $scale)))" } }

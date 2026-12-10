@@ -18,14 +18,23 @@
     let m; try { m = JSON.parse(ev.detail); } catch (e) { return; }
     if (m.type === 'resp') { const r = pending.get(m.data.id); if (r) { pending.delete(m.data.id); r(m.data); } return; }
     if (!alive()) return;
-    if (m.type === 'ready') {                         // hand the brain the active user's profile + their panel changes
-      chrome.runtime.sendMessage({ to: 'bg', cmd: 'profile' }).then(r => toPage('profile', { profile: r && r.profile, overrides: (r && r.overrides) || {} })).catch(() => { });
-    }
-    if (m.type === 'save_override') {
-      chrome.runtime.sendMessage({ to: 'bg', cmd: 'saveOverride', section: m.data.section, value: m.data.value }).catch(() => { });
-    }
+    if (m.type === 'ready') sendProfile();           // the brain (re)announced itself - hand it the active user
     try { chrome.runtime.sendMessage({ from: 'page', type: m.type, data: m.data }).catch(() => { }); } catch (e) { }
   });
+
+  // Hand the brain the active user's profile + their panel changes. The brain may have announced
+  // itself before this script was listening, so also send once on our own start.
+  function sendProfile() {
+    if (!alive()) return;
+    chrome.runtime.sendMessage({ to: 'bg', cmd: 'profile' })
+      .then(r => { if (r) toPage('profile', { profile: r.profile || null, overrides: r.overrides || {} }); })
+      .catch(() => { });
+  }
+  sendProfile();
+
+  // Keep the extension connected to the app (start.bat): every second the background sends what this
+  // tab reported and fetches what the control panel asked for (Start, Stop, answers, new settings).
+  setInterval(() => { if (alive()) chrome.runtime.sendMessage({ to: 'bg', cmd: 'tick' }).catch(() => { }); }, 1000);
 
   chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if (msg.to !== 'page') return;

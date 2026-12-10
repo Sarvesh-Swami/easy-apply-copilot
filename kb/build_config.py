@@ -92,7 +92,7 @@ CONCEPTS = [
 ]
 
 FILTERS = {
-    "include": r"\b(ai|a\.i\.|ml|machine learning|gen ?ai|generative|llm|nlp|deep learning|data scien\w*|artificial intelligence|computer vision|mlops|agentic)\b",
+    "include": r"\b(ai|a\.i\.|ai/ml|aiml|ml|machine learning|deep learning|artificial intelligence|gen ?ai|generative|llms?|large language models?|nlp|natural language|computer vision|data scien\w*|mlops|llmops|agentic|rag|prompt engineer\w*|conversational|chatbots?|neural|applied scientist|research scientist|intelligent automation|cognitive|speech recognition|recommendation systems?|pytorch|tensorflow|langchain|openai)\b",
     "exclude": r"\b(manager|director|head of|principal|architect|vp|vice president|intern|internship|lead\b|chief)\b",
 }
 

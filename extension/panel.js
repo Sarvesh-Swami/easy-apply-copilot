@@ -1,9 +1,7 @@
 // Easy Apply Copilot - control panel
 const GENERIC = JSON.parse(JSON.stringify(window.LEA_CONFIG));   // generic rules from config.js
 let BASE = GENERIC;                                              // generic + the active user's profile
-let USER = null, USERS = null;                                   // active profile (extension/profiles/, from onboard.bat)
-let OV = {};                                                     // this user's panel changes (chrome.storage.local "ov:<id>")
-const ovKey = () => 'ov:' + (USER ? USER.id : '_none');
+let USER = null, USERS = null;                                   // active profile (extension/profiles/<id>.json) - the one place settings live
 const $ = id => document.getElementById(id);
 const norm = s => (s || '').toLowerCase().replace(/[*?]/g, '').replace(/\s+/g, ' ').trim();
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -13,34 +11,30 @@ let toastT; function toast(msg, ms = 2600) { const t = $('toast'); t.textContent
 // ---------- effective config = defaults + your changes ----------
 function eff() {
   const c = JSON.parse(JSON.stringify(BASE));
-  if (OV.facts) c.facts = window.LEA_PROFILE.mergeFacts(c.facts, OV.facts);
-  if (OV.bank) c.bank = OV.bank;
-  if (OV.concepts) c.concepts = OV.concepts;
-  if (OV.filters) c.filters = { ...c.filters, ...OV.filters };
-  if (OV.timing) c.timing = { ...c.timing, ...OV.timing };
-  if (OV.settings) Object.assign(c, OV.settings);
+  if (USER && USER.timing) c.timing = { ...c.timing, ...USER.timing };
   return c;
 }
 async function loadOV() {
-  const r = await chrome.runtime.sendMessage({ to: 'bg', cmd: 'profile' }).catch(() => null);
+  const r = await APP.api('/api/profile');
+  if (r && r.error) return;
   USER = r && r.profile || null; USERS = r && r.index || null;
   BASE = window.LEA_PROFILE.withProfile(GENERIC, USER);
-  OV = USER ? window.LEA_PROFILE.freshOverrides(r.overrides, USER) : {};
   showUser();
 }
-async function storeOV() { if (USER) OV._rev = USER.updated || ''; await chrome.storage.local.set({ [ovKey()]: OV }); }
 function showUser() {
   const n = (USERS && USERS.users || []).length;
   $('userName').textContent = USER ? USER.name : 'No user set up';
-  $('userSub').textContent = USER ? (n > 1 ? n + ' users - switch in onboard.bat' : 'change in onboard.bat') : 'run onboard.bat';
+  $('userSub').textContent = USER ? (n > 1 ? n + ' users - switch in Users' : 'applying as this user') : 'add one in Users';
   $('userBox').classList.toggle('warn', !USER);
 }
-async function saveSection(section, value) {
-  if (!USER) return toast('No user yet - run onboard.bat and add a user first', 4500);
-  if (value === undefined) delete OV[section]; else OV[section] = value;
-  await storeOV();
-  const r = await page('config', OV);
-  toast(r && !r.error ? 'Saved and applied to the running script' : 'Saved - applies when the LinkedIn tab is open');
+// every Save writes into the active user's profile file; the LinkedIn tab picks it up straight away
+async function saveSection(section, value, quiet) {
+  if (!USER) { toast('No user yet - add one on the Users page first', 4500); return false; }
+  const r = await APP.api('/api/profile/save', { section, value });
+  if (!r || r.error) { toast('Not saved: ' + ((r && r.error) || 'no answer'), 5000); return false; }
+  await loadOV();
+  if (!quiet) toast(r.applied ? 'Saved and applied to the LinkedIn tab' : 'Saved - the LinkedIn tab uses it when it connects');
+  return true;
 }
 
 // ---------- tabs ----------
@@ -48,12 +42,13 @@ document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => {
   document.querySelectorAll('#tabs button').forEach(x => x.classList.toggle('on', x === b));
   document.querySelectorAll('.tab').forEach(t => t.classList.toggle('hidden', t.id !== 'tab-' + b.dataset.tab));
   const t = b.dataset.tab;
+  if (t === 'users' && window.Users) window.Users.load();
   if (t === 'queue') loadQueue(); if (t === 'run') loadJobs(); if (t === 'knowledge') renderKnowledge();
 });
 document.querySelectorAll('#ksub button').forEach(b => b.onclick = () => {
   document.querySelectorAll('#ksub button').forEach(x => x.classList.toggle('on', x === b));
   document.querySelectorAll('.ksec').forEach(s => s.classList.toggle('hidden', s.id !== 'k-' + b.dataset.k));
-  if (b.dataset.k === 'learned') loadLearned(); if (b.dataset.k === 'raw') $('rawJson').value = JSON.stringify(OV, null, 2);
+  if (b.dataset.k === 'learned') loadLearned(); if (b.dataset.k === 'raw') $('rawJson').value = JSON.stringify(USER || {}, null, 2);
 });
 
 // ---------- connection + status ----------
@@ -61,10 +56,10 @@ let lastStatus = null;
 async function refreshStatus() {
   const r = await page('status');
   const dot = $('dot'), txt = $('connText');
-  if (!r || r.error) { dot.className = 'dot bad'; txt.textContent = r?.error || 'Not connected'; $('btnStart').disabled = true; $('btnStop').disabled = true; return; }
+  if (!r || r.error) { dot.className = 'dot bad'; txt.textContent = r?.error || 'Not connected'; $('btnStart').disabled = true; $('btnStop').disabled = true; $('btnResume').classList.add('hidden'); return; }
   const s = r.data; lastStatus = s;
   dot.className = 'dot ' + (s.running ? 'busy' : 'ok');
-  txt.textContent = s.running ? 'Running' + (s.native ? ' - real mouse & keyboard' : ' - in-page input') : 'Connected to LinkedIn tab - ready';
+  txt.textContent = s.running ? 'Running' + (s.native ? ' - real mouse & keyboard' : ' - in-page input') : 'LinkedIn tab ready' + (s.user ? ' - ' + s.user.name : '');
   $('btnStart').disabled = s.running; $('btnStop').disabled = !s.running;
   const canResume = !s.running && s.lastRun && s.lastRun.remaining > 0;
   $('btnResume').classList.toggle('hidden', !canResume); if (canResume) $('btnResume').lastChild.textContent = `Resume (${s.lastRun.remaining} left)`;
@@ -88,7 +83,7 @@ function fillRun() {
 $('btnStart').onclick = async () => {
   const opts = { max: +$('runMax').value || 5, onStuck: $('runStuck').value, input: $('runInput').value, autoSubmit: $('runSubmit').value === 'true' };
   await loadOV();
-  if (!USER) return toast('No user set up yet. Run onboard.bat in the project folder, add a user, then reload the LinkedIn tab.', 6000);
+  if (!USER) return toast('No user set up yet - add one on the Users page first.', 6000);
   const r = await page('start', opts);
   const msg = r?.error ? 'Could not start: ' + r.error : (r?.data && r.data !== 'started' ? String(r.data) : 'Started as ' + USER.name + ' - ' + opts.max + ' jobs');
   toast(msg, r?.data && r.data !== 'started' ? 6000 : 2600);
@@ -98,9 +93,19 @@ $('btnStop').onclick = async () => { await page('stop'); toast('Stopping after t
 $('btnResume').onclick = async () => { const r = await page('resume'); toast(r?.error ? r.error : (r?.data === 'started' ? 'Resumed' : String(r?.data || ''))); setTimeout(refreshStatus, 800); };
 $('btnExitHands').onclick = async () => {
   if (lastStatus?.running && !confirm('A run is in progress. Stop it and close the hands?')) return;
-  const r = await page('exitHands'); toast(r?.error ? r.error : (r?.data || 'done')); setTimeout(refreshStatus, 1000);
+  await APP.api('/api/app', { op: 'exit' });            // the app stops the run and closes at once
+  document.body.innerHTML = '<div style="padding:60px;font:16px Segoe UI,system-ui;text-align:center">Easy Apply Copilot is closed.<br><br>Start it again with <b>start.bat</b>. You can close this window.</div>';
 };
-$('btnFocus').onclick = () => chrome.runtime.sendMessage({ to: 'bg', cmd: 'focusTab' });
+function searchUrl() {
+  const sc = eff().search || {}, p = new URLSearchParams();
+  p.set('keywords', sc.keywords || 'AI Engineer'); if (sc.location) p.set('location', sc.location); p.set('f_AL', 'true');
+  if (sc.sort) p.set('sortBy', sc.sort); if (sc.posted) p.set('f_TPR', sc.posted); if (sc.workplace) p.set('f_WT', sc.workplace);
+  return 'https://www.linkedin.com/jobs/search/?' + p.toString();
+}
+$('btnFocus').onclick = async () => {
+  if (APP.state.ext.connected) { const r = await APP.bg('focusTab'); if (!r?.error) return; }
+  await APP.api('/api/app', { op: 'openLinkedIn', url: searchUrl() }); toast('Opening your job search in Chrome');
+};
 $('btnRefreshJobs').onclick = loadJobs;
 async function loadJobs() {
   const r = await page('report'); if (!r || r.error) return;
@@ -186,13 +191,13 @@ function fillSettings() {
 $('btnSaveSettings').onclick = async () => {
   try { new RegExp($('setInclude').value, 'i'); new RegExp($('setExclude').value, 'i'); } catch (e) { return toast('Title pattern is not a valid regex: ' + e.message, 4000); }
   const gmin = +$('setGapMin').value * 1000, gmax = Math.max(gmin, +$('setGapMax').value * 1000);
-  OV.settings = { helper: $('setHelper').value, search: { keywords: $('srchKw').value.trim() || 'AI Engineer', location: $('srchLoc').value.trim(), sort: $('srchSort').value, posted: $('srchPosted').value, workplace: $('srchWork').value }, maxJobsPerRun: +$('setMax').value, dailyCap: +$('setCap').value, onStuck: $('setStuck').value, input: $('setInput').value, autoSubmit: $('setSubmit').value === 'true', pasteOver: +$('setPaste').value, maxTries: +$('setTries').value || 2, fillOptional: $('setOptional').checked, desktopAlert: $('setDesktop').checked };
-  OV.timing = { ...(OV.timing || {}), helpTimeout: Math.round(+$('setHelpMin').value * 60000), betweenJobs: [gmin, gmax] };
-  await saveSection('filters', { include: $('setInclude').value, exclude: $('setExclude').value });
-  fillRun();
+  const settings = { helper: $('setHelper').value, search: { keywords: $('srchKw').value.trim() || 'AI Engineer', location: $('srchLoc').value.trim(), sort: $('srchSort').value, posted: $('srchPosted').value, workplace: $('srchWork').value }, maxJobsPerRun: +$('setMax').value, dailyCap: +$('setCap').value, onStuck: $('setStuck').value, input: $('setInput').value, autoSubmit: $('setSubmit').value === 'true', pasteOver: +$('setPaste').value, maxTries: +$('setTries').value || 2, fillOptional: $('setOptional').checked, desktopAlert: $('setDesktop').checked };
+  const timing = { helpTimeout: Math.round(+$('setHelpMin').value * 60000), betweenJobs: [gmin, gmax] };
+  if (await saveSection('settings', settings, true) && await saveSection('timing', timing, true)) await saveSection('filters', { include: $('setInclude').value, exclude: $('setExclude').value });
+  fillSettings(); fillRun();
 };
 $('btnOpenSearch').onclick = async () => { const r = await page('openSearch'); toast(r?.error ? r.error : 'Opening the job search in the LinkedIn tab'); };
-$('btnResetSettings').onclick = async () => { delete OV.settings; delete OV.timing; await saveSection('filters', undefined); fillSettings(); fillRun(); };
+$('btnResetSettings').onclick = async () => { await loadOV(); fillSettings(); fillRun(); toast('Unsaved changes discarded'); };
 $('titleTest').oninput = () => {
   const t = $('titleTest').value; if (!t) return $('titleTestOut').textContent = '';
   try { const inc = new RegExp($('setInclude').value, 'i').test(t), exc = new RegExp($('setExclude').value, 'i').test(t); $('titleTestOut').textContent = inc && !exc ? '✓ would apply' : exc ? '✗ skipped (excluded word)' : '✗ skipped (not matching)'; } catch (e) { $('titleTestOut').textContent = 'invalid regex'; }
@@ -219,7 +224,7 @@ $('btnSaveProfile').onclick = async () => {
   });
   await saveSection('facts', f);
 };
-$('btnResetProfile').onclick = async () => { await saveSection('facts', undefined); fillProfile(); };
+$('btnResetProfile').onclick = async () => { await loadOV(); fillProfile(); toast('Unsaved changes discarded'); };
 
 // ---------- knowledge: answers ----------
 function renderKnowledge() { renderBank(); renderRules(); }
@@ -252,9 +257,10 @@ $('bankSave').onclick = async () => {
 
 // ---------- knowledge: rules ----------
 function renderRules() {
-  const rules = eff().concepts;
-  $('rulesTable').querySelector('tbody').innerHTML = rules.map(([id, rx, a]) => ruleRow(id, rx, a)).join('');
+  const mine = (USER && USER.concepts) || [];
+  $('rulesTable').querySelector('tbody').innerHTML = mine.map(([id, rx, a]) => ruleRow(id, rx, a)).join('') || '';
   wireRules();
+  const g = $('rulesGeneric'); if (g) g.querySelector('tbody').innerHTML = GENERIC.concepts.map(([id, rx, a]) => `<tr><td>${esc(id)}</td><td class="mono">${esc(rx)}</td><td>${esc(a)}</td></tr>`).join('');
 }
 const ruleRow = (id, rx, a) => `<tr><td class="ctl"><button class="small up">↑</button><button class="small dn">↓</button></td><td><input class="rid" value="${esc(id)}"></td><td><input class="rrx" value="${esc(rx)}"></td><td><input class="ra" value="${esc(a)}"></td><td class="ctl"><button class="small rdel">Delete</button></td></tr>`;
 function wireRules() {
@@ -277,15 +283,21 @@ $('rulesSave').onclick = async () => {
 
 // ---------- knowledge: learned ----------
 async function loadLearned() {
-  const r = await page('getLearned'); const tb = $('learnedTable').querySelector('tbody');
-  if (!r || r.error) { tb.innerHTML = `<tr><td colspan="3" class="muted">${esc(r?.error || 'Not connected')}</td></tr>`; return; }
-  const L = r.data || {};
+  await loadOV();
+  const live = APP.state.ext.connected ? await page('getLearned') : null; const tb = $('learnedTable').querySelector('tbody');
+  const L = live && !live.error ? (live.data || {}) : { ...((USER && USER.learned) || {}) };
+  const setL = async m => { if (APP.state.ext.connected) { const r = await page('setLearned', m); if (!r?.error) return; } await saveSection('learned', m, true); };
   tb.innerHTML = Object.entries(L).map(([k, v]) => `<tr data-k="${esc(k)}"><td>${esc(k)}</td><td>${esc(v)}</td><td class="ctl"><button class="small lpro">To Answers</button><button class="small ldel">Delete</button></td></tr>`).join('') || '<tr><td colspan="3" class="muted">Nothing learned yet</td></tr>';
-  tb.querySelectorAll('.lpro').forEach(b => b.onclick = async () => { const k = b.closest('tr').dataset.k; const bank = { ...eff().bank, [k]: L[k] }; delete L[k]; await saveSection('bank', bank); await page('setLearned', L); loadLearned(); });
-  tb.querySelectorAll('.ldel').forEach(b => b.onclick = async () => { const k = b.closest('tr').dataset.k; delete L[k]; await page('setLearned', L); loadLearned(); });
+  tb.querySelectorAll('.lpro').forEach(b => b.onclick = async () => { const k = b.closest('tr').dataset.k; const bank = { ...eff().bank, [k]: L[k] }; delete L[k]; await saveSection('bank', bank); await setL(L); loadLearned(); });
+  tb.querySelectorAll('.ldel').forEach(b => b.onclick = async () => { const k = b.closest('tr').dataset.k; delete L[k]; await setL(L); loadLearned(); });
 }
 $('learnedReload').onclick = loadLearned;
-$('learnedPromote').onclick = async () => { const r = await page('getLearned'); if (!r || r.error) return toast('Not connected'); await saveSection('bank', { ...eff().bank, ...(r.data || {}) }); await page('setLearned', {}); loadLearned(); };
+$('learnedPromote').onclick = async () => {
+  const r = APP.state.ext.connected ? await page('getLearned') : null; const L = r && !r.error ? (r.data || {}) : ((USER && USER.learned) || {});
+  await saveSection('bank', { ...eff().bank, ...L });
+  if (APP.state.ext.connected) { const x = await page('setLearned', {}); if (!x?.error) return loadLearned(); }
+  await saveSection('learned', {}, true); loadLearned();
+};
 
 // ---------- knowledge: test ----------
 function showA(a) { if (typeof a === 'string' && a.startsWith('@F:')) { const v = a.slice(3).split('.').reduce((o, k) => o?.[k], eff().facts); return `${v}  (from Profile: ${a.slice(3)})`; } return a; }
@@ -303,15 +315,15 @@ $('testBtn').onclick = async () => {
 };
 
 // ---------- knowledge: raw JSON / import / export ----------
-$('rawSave').onclick = async () => { let o; try { o = JSON.parse($('rawJson').value || '{}'); } catch (e) { return toast('Invalid JSON: ' + e.message, 4500); } OV = o; await storeOV(); const r = await page('config', OV); toast(r && !r.error ? 'Saved and applied' : 'Saved'); fillAll(); };
-$('rawReset').onclick = async () => { if (!confirm('Reset ALL panel changes for this user (settings, profile, answers, rules) back to their saved profile from onboard.bat?')) return; OV = {}; await storeOV(); await page('config', {}); $('rawJson').value = '{}'; fillAll(); toast('Reset to defaults'); };
+$('rawSave').onclick = async () => { let o; try { o = JSON.parse($('rawJson').value || '{}'); } catch (e) { return toast('Invalid JSON: ' + e.message, 4500); } if (!o.facts) return toast('This is not a profile (no "facts")', 4500); await saveSection('whole', o); fillAll(); };
+$('rawReset').onclick = async () => { await loadOV(); $('rawJson').value = JSON.stringify(USER || {}, null, 2); toast('Unsaved changes discarded'); };
 $('rawExport').onclick = async () => {
-  const r = await page('getLearned'); const blob = new Blob([JSON.stringify({ exported: new Date().toISOString(), overrides: OV, learned: r && !r.error ? r.data : {} }, null, 2)], { type: 'application/json' });
+  await loadOV(); const blob = new Blob([JSON.stringify({ exported: new Date().toISOString(), profile: USER }, null, 2)], { type: 'application/json' });
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'easy-apply-knowledge-' + new Date().toISOString().slice(0, 10) + '.json'; a.click();
 };
 $('rawImport').onchange = async e => {
   const f = e.target.files[0]; if (!f) return;
-  try { const d = JSON.parse(await f.text()); if (d.overrides) { OV = d.overrides; await storeOV(); await page('config', OV); } if (d.learned) { const r = await page('getLearned'); await page('setLearned', { ...(r?.data || {}), ...d.learned }); } fillAll(); toast('Imported'); } catch (err) { toast('Import failed: ' + err.message, 4500); }
+  try { const d = JSON.parse(await f.text()); const p = d.profile || d; if (!p.facts) throw new Error('no profile in this file'); await saveSection('whole', { ...USER, ...p }); fillAll(); toast('Imported into ' + (USER && USER.name)); } catch (err) { toast('Import failed: ' + err.message, 4500); }
 };
 
 // ---------- queue ----------
@@ -372,6 +384,7 @@ $('btnResetTries').onclick = async () => { const r = await page('resetTries'); t
 
 // ---------- live events from the LinkedIn tab ----------
 chrome.runtime.onMessage.addListener(msg => {
+  if (msg.from === 'app') { refreshStatus(); if (msg.data && msg.data.connected) { loadLogs(); loadJobs(); } return; }
   if (msg.from !== 'page') return;
   const { type, data } = msg;
   if (type === 'log') { addLog(data); if (data.ev === 'job_end' || data.ev === 'run_end') { loadJobs(); refreshStatus(); } if (data.ev === 'page') $('stPage').textContent = data.kind; if (data.ev === 'job_start') $('stJob').textContent = `${data.title} @ ${data.company}`; }
@@ -381,8 +394,8 @@ chrome.runtime.onMessage.addListener(msg => {
   if (type === 'help_hold') markHold();
   if (type === 'status') refreshStatus();
   if (type === 'queue') setQueueCount(data);
-  if (type === 'hands_missing') { toast(data && data.midRun ? 'The real mouse/keyboard stopped responding - waiting up to 90 s for start-hands.bat' : 'Not started: the real mouse/keyboard (start-hands.bat) is not running. Start it, then press Start.', 7000); refreshStatus(); }
-  if (type === 'ready') { loadOV().then(fillAll); toast('LinkedIn tab connected (brain ' + data.version + ')'); refreshStatus(); loadLogs(); }
+  if (type === 'hands_missing') { toast(data && data.midRun ? 'The real mouse/keyboard stopped responding - waiting up to 90 s' : 'Not started: the real mouse/keyboard did not answer. Keep the LinkedIn tab in front (not minimised) and press Start again.', 7000); refreshStatus(); }
+  if (type === 'ready' && !(data && data.retry)) { loadOV().then(fillAll); toast('LinkedIn tab connected (brain ' + data.version + ')'); refreshStatus(); loadLogs(); }
 });
 
 // ---------- init ----------
@@ -390,6 +403,8 @@ function fillAll() { fillRun(); fillSettings(); fillProfile(); renderKnowledge()
 (async () => {
   $('ver').textContent = 'v' + chrome.runtime.getManifest().version;
   await loadOV(); fillAll();
+  if (!USER) document.querySelector('#tabs button[data-tab=users]')?.click();
+  await new Promise(r => setTimeout(r, 400));
   await refreshStatus(); loadJobs(); loadLogs();
-  setInterval(refreshStatus, 3000);
+  setInterval(refreshStatus, 1500);
 })();

@@ -11,6 +11,7 @@
   <defs>
     <symbol id="i-run" viewBox="0 0 24 24"><path d="M3 12h4l3-8 4 16 3-8h4"/></symbol>
     <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></symbol>
+    <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c1.2-3.4 3.7-5 6.5-5s5.3 1.6 6.5 5"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18 15c1.8.6 3 2.2 3.6 5"/></symbol>
     <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></symbol>
     <symbol id="i-book" viewBox="0 0 24 24"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z"/><path d="M4 20.5A2.5 2.5 0 0 0 6.5 23H20v-5"/></symbol>
     <symbol id="i-inbox" viewBox="0 0 24 24"><path d="M3 13l3-8h12l3 8v6a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/><path d="M3 13h5l1.5 3h5L16 13h5"/></symbol>
@@ -43,6 +44,7 @@
       <svg><use href="#i-user"/></svg><div><div id="userName" class="user-name">...</div><div id="userSub" class="user-sub"></div></div>
     </div>
     <nav id="tabs" class="nav">
+      <button data-tab="users"><svg><use href="#i-users"/></svg><span>Users</span></button>
       <button data-tab="run" class="on"><svg><use href="#i-run"/></svg><span>Run</span></button>
       <button data-tab="settings"><svg><use href="#i-sliders"/></svg><span>Settings</span></button>
       <button data-tab="profile"><svg><use href="#i-user"/></svg><span>Profile</span></button>
@@ -65,7 +67,7 @@
       <div class="conn"><span id="dot" class="dot"></span><span id="connText">Not connected</span></div>
       <div class="actions">
         <button id="btnFocus" class="btn ghost"><svg><use href="#i-external"/></svg>LinkedIn tab</button>
-        <button id="btnExitHands" class="btn ghost" title="Closes the hands program (real mouse/keyboard) and its island"><svg><use href="#i-external"/></svg>Exit hands</button>
+        <button id="btnExitHands" class="btn ghost" title="Closes Easy Apply Copilot (control panel, real mouse/keyboard and island)"><svg><use href="#i-external"/></svg>Exit</button>
         <button id="btnStop" class="btn danger" disabled><svg><use href="#i-stop"/></svg>Stop</button>
         <button id="btnResume" class="btn ghost hidden"><svg><use href="#i-play"/></svg>Resume</button>
         <button id="btnStart" class="btn primary"><svg><use href="#i-play"/></svg>Start run</button>
@@ -95,6 +97,15 @@
 
     <main class="content">
       <!-- RUN -->
+      <section id="tab-users" class="tab hidden">
+        <div class="page-head"><h1>Users</h1><p>Each person has their own answers and settings. Runs apply as the <b>Active</b> user.</p></div>
+        <div class="card">
+          <div class="toolbar"><span class="grow"></span><button id="uNew" class="btn primary">+ New user</button></div>
+          <div class="table-wrap"><table id="usersTable"><thead><tr><th></th><th>Name</th><th>Email</th><th>Looking for</th><th>Location</th><th>Added</th><th></th></tr></thead><tbody></tbody></table></div>
+          <p class="note">After switching users, sign Chrome in to that person's LinkedIn account and reload the LinkedIn tab.</p>
+        </div>
+      </section>
+
       <section id="tab-run" class="tab">
         <div class="page-head"><h1>Run</h1><p>Start a batch from the LinkedIn search that's open in Chrome.</p></div>
         <div class="stats">
@@ -169,7 +180,7 @@
           <label>Skip titles matching (regex)<textarea id="setExclude" rows="2"></textarea></label>
           <div class="inline-test"><input id="titleTest" placeholder="Test a job title, e.g. Senior GenAI Engineer"><span id="titleTestOut" class="muted"></span></div>
         </div>
-        <div class="savebar"><button id="btnResetSettings" class="btn ghost">Reset to defaults</button><button id="btnSaveSettings" class="btn primary">Save settings</button></div>
+        <div class="savebar"><button id="btnResetSettings" class="btn ghost">Discard changes</button><button id="btnSaveSettings" class="btn primary">Save settings</button></div>
       </section>
 
       <!-- PROFILE -->
@@ -178,7 +189,7 @@
         <div class="card"><div class="card-head"><h2>Basics</h2></div><div class="form-grid three" id="profBasics"></div></div>
         <div class="card"><div class="card-head"><h2>Address &amp; links</h2></div><div class="form-grid three" id="profAddr"></div></div>
         <div class="card"><div class="card-head"><h2>Long answers</h2></div><div id="profLong" class="stack"></div></div>
-        <div class="savebar"><button id="btnResetProfile" class="btn ghost">Reset to defaults</button><button id="btnSaveProfile" class="btn primary">Save profile</button></div>
+        <div class="savebar"><button id="btnResetProfile" class="btn ghost">Discard changes</button><button id="btnSaveProfile" class="btn primary">Save profile</button></div>
       </section>
 
       <!-- KNOWLEDGE -->
@@ -200,7 +211,12 @@
         <div id="k-rules" class="ksec card hidden">
           <div class="toolbar"><span class="grow"></span><button id="ruleAdd" class="btn ghost">+ Add rule</button><button id="rulesSave" class="btn primary">Save rules</button></div>
           <p class="note">Pattern rules run top to bottom; the first match wins. Answers can be text, a Profile value like <code>@F:current_ctc</code>, or <code>@HIGHEST</code> <code>@DECLINE</code> <code>@DOB</code> <code>@SUMMARY</code> <code>@PROJECT</code> <code>@SKILLS</code> <code>@HEADLINE</code> <code>@SKIP</code>.</p>
+          <h3 class="subhead">This user's own rules</h3>
           <div class="table-wrap"><table id="rulesTable"><thead><tr><th></th><th>Name</th><th>Pattern (regex)</th><th>Answer</th><th></th></tr></thead><tbody></tbody></table></div>
+          <details class="generic"><summary>Built-in rules for everyone (checked after this user's rules)</summary>
+            <div class="table-wrap"><table id="rulesGeneric"><thead><tr><th>Name</th><th>Pattern (regex)</th><th>Answer</th></tr></thead><tbody></tbody></table></div>
+            <p class="note">Built-in rules come from <code>kb/build_config.py</code>. Answers like <code>@F:policy.experience</code> use this user's answer rules from the Users page.</p>
+          </details>
         </div>
         <div id="k-learned" class="ksec card hidden">
           <div class="toolbar"><span class="grow"></span><button id="learnedReload" class="btn ghost">Reload</button><button id="learnedPromote" class="btn primary">Move all to Answers</button></div>
@@ -213,12 +229,12 @@
           <pre id="testOut" class="out"></pre>
         </div>
         <div id="k-raw" class="ksec card hidden">
-          <p class="note">Everything you changed from the defaults (settings, profile, answers, rules). Invalid JSON is rejected.</p>
+          <p class="note">This user's whole profile file (<code>extension/profiles/&lt;id&gt;.json</code>): facts, answer rules, settings, answers and their own rules. Invalid JSON is rejected.</p>
           <textarea id="rawJson" rows="22" spellcheck="false" class="code"></textarea>
           <div class="savebar">
             <button id="rawExport" class="btn ghost">Export file</button>
             <label class="btn ghost filebtn">Import file<input id="rawImport" type="file" accept=".json"></label>
-            <button id="rawReset" class="btn danger">Reset all</button>
+            <button id="rawReset" class="btn ghost">Discard changes</button>
             <button id="rawSave" class="btn primary">Save JSON</button>
           </div>
         </div>
@@ -246,8 +262,26 @@
   </div>
 </div>
 <div id="toast" class="toast hidden"></div>
+<div id="wiz" class="wiz-back hidden">
+  <div class="wiz" role="dialog" aria-modal="true" aria-labelledby="wizTitle">
+    <aside class="wiz-steps" id="wizSteps"></aside>
+    <div class="wiz-main">
+      <header class="wiz-head">
+        <div><h2 id="wizTitle"></h2><p id="wizText" class="muted"></p></div>
+        <label id="wizSrcBox" class="wiz-src hidden">Same-as answers come from<select id="wizSrc"></select></label>
+      </header>
+      <div class="wiz-body" id="wizBody"></div>
+      <footer class="wiz-foot">
+        <button id="wizCancel" class="btn ghost">Cancel</button><span class="grow"></span>
+        <button id="wizBack" class="btn ghost">Back</button><button id="wizNext" class="btn primary">Next</button><button id="wizSave" class="btn primary">Save user</button>
+      </footer>
+    </div>
+  </div>
+</div>
+<!--LEA_HOST-->
 <script src="config.js"></script>
 <script src="profile-merge.js"></script>
 <script src="panel.js"></script>
+<script src="users.js"></script>
 </body>
 </html>

@@ -1,5 +1,5 @@
 @echo off
-REM Same as start-hands.bat but only moves the mouse - never clicks or types.
+REM Same as start.bat but the mouse only moves - it never clicks or types.
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0hands\hands.ps1" -DryRun %*
 if "%errorlevel%"=="1" (
   echo.

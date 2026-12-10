@@ -8,7 +8,7 @@
   const CFG = window.LEA_CONFIG;
   if (!CFG) throw new Error('LEA_CONFIG missing - load config.js first');
   if (window.LEA && window.LEA.__running) return 'LEA already running';
-  const VERSION = '0.5.0';
+  const VERSION = '0.6.0';
   const PM = window.LEA_PROFILE;                        // profile-merge.js
   const GENERIC = JSON.parse(JSON.stringify(CFG));      // config.js as shipped: generic rules, no person
 
@@ -39,13 +39,21 @@
     queue: LS.get('queue', []), seen: LS.get('seen', {}), jobs: LS.get('jobs', []), runTried: new Set(), runSkipped: new Set(),
     day: LS.get('day', { date: '', count: 0 }), waiters: [],
   };
-  let saveT = null;
+  let saveT = null, learnedSent = null;
+  // learned answers live in the user's profile file (the app writes them); send changes there
+  function syncLearned() {
+    if (!S.profileLoaded || !CFG.user) return;
+    const j = JSON.stringify(S.learned);
+    if (j === learnedSent) return;
+    learnedSent = j; emit('learned', { user: CFG.user.id, map: S.learned });
+  }
   const persist = () => {
     clearTimeout(saveT);
     saveT = setTimeout(() => {
       if (S.log.length > 1500) S.log = S.log.slice(-1200);
       LS.set('log', S.log); LS.set('seq', S.seq); LS.set('learned', S.learned); LS.set('queue', S.queue);
       LS.set('seen', S.seen); LS.set('jobs', S.jobs.slice(-300)); LS.set('day', S.day); LS.set('lastRun', S.lastRun); LS.set('records', S.records.slice(-500));
+      syncLearned();
     }, 300);
   };
   function log(ev, data = {}) {
@@ -338,8 +346,9 @@
       try { return await this._send(cmd, verify, timeout); } finally { this.busy = false; }
     },
     async _send(cmd, verify, timeout) {
+      if (halted() && !/^(note|record|exit)$/.test(cmd.op)) { log('native_skipped', { op: cmd.op, why: 'stopped' }); return false; }
       const id = ++this.id;
-      const payload = JSON.stringify({ sid: this.sid, id, ...cmd, iw: innerWidth, ih: innerHeight, dpr: devicePixelRatio, sig: sigPoints(), st: islandStatus() });
+      const payload = JSON.stringify({ sid: this.sid, id, run: S.runId || 0, ...cmd, iw: innerWidth, ih: innerHeight, dpr: devicePixelRatio, sig: sigPoints(), st: islandStatus() });
       const title = 'LEA#' + id + '#' + payload;
       const orig = /^(\(\d+\)\s*)?LEA#/.test(document.title) ? (this.orig || 'LinkedIn') : document.title;
       this.orig = orig;
@@ -452,8 +461,10 @@
     }
     return false;
   }
+  // after Stop (Ctrl+Alt+S / Stop button) nothing more is clicked or typed - the run freezes where it is
+  function halted() { return S.running && S.stopFlag; }
   async function click(el, label = '') {
-    if (!el) return false;
+    if (!el || halted()) return false;
     await bringIntoView(el);
     await waitStable(el);
     if (S.native && isVisible(el)) {
@@ -467,18 +478,20 @@
         const sc = scrollParent(el); if (sc) { el.scrollIntoView({ block: 'center' }); await waitStable(el); }
         const q = clickPoint(el), top = deepElementFromPoint(q.x, q.y);
         if (top && (top === el || el.contains(top))) p = q;
-        else { el.click(); bump('dom'); log('dom_click', { label, why: 'target not reachable by mouse' }); await pause(CFG.timing.afterAction); return true; }
+        else { if (halted()) return false; el.click(); bump('dom'); log('dom_click', { label, why: 'target not reachable by mouse' }); await pause(CFG.timing.afterAction); return true; }
       }
       const ok = await Bridge.send({ op: 'click', x: p.x, y: p.y }, () => T.clicks.some(c => c.t >= since && (c.path.includes(el) || (Math.abs(c.x - p.x) <= 3 && Math.abs(c.y - p.y) <= 3))), 7000);
       if (ok) { bump('native'); await pause(CFG.timing.afterAction); return true; }
       bump('nativeFail'); await recheckNative();
     }
+    if (halted()) return false;
     el.click(); bump('dom'); log('dom_click', { label });
     await pause(CFG.timing.afterAction);
     return true;
   }
   async function typeInto(f, text) {
     const el = f.el;
+    if (halted()) return false;
     if (S.native) {
       await click(el, 'focus ' + f.q.slice(0, 40));
       if ((document.activeElement === el || el.contains(document.activeElement)) && text.length > (CFG.pasteOver || 90)) {
@@ -651,10 +664,11 @@
     const rec = { t: new Date().toISOString().slice(0, 19), by: packet.by || 'unknown', q: String(packet.q || '').replace(/\s+/g, ' ').slice(0, 400),
       type: packet.type || '', options: (packet.options || []).filter(o => o && !/^select an option$/i.test(o)).slice(0, 10), answer: String(a).slice(0, 400),
       mapped: /^@[QRF]:/.test(String(a)), job: J().title || '', company: J().company || '', user: (CFG.user && CFG.user.id) || '' };
-    S.records.push(rec); persist(); flushRecords();
+    emit('record', rec);                                  // the app appends it to kb/update_question_bank.md
   }
   let flushing = false;
   async function flushRecords() {
+    if (S.records.length) { S.records.splice(0).forEach(rec => emit('record', rec)); persist(); }   // left over from older versions
     if (flushing || !S.native || !S.records.length) return;
     flushing = true;
     try {
@@ -797,6 +811,7 @@
     return handled;
   }
   async function abandon(reason) {
+    if (halted()) { log('abandon_skipped', { reason, why: 'stopped - form left as it is' }); return; }
     S.abandoning = true; setTimeout(() => { S.abandoning = false; }, 15000);
     log('abandon', { reason });
     const d = applyDlg(); if (!d) return;
@@ -833,21 +848,46 @@
     log('card_skip', { title: c.title, company: c.company, why });
     decide('skip', `${c.title} @ ${c.company} - ${why}`);
   }
+  // The very next job in the list (top to bottom) that this run hasn't opened yet. Every job is
+  // clicked and read; whether to apply is decided after reading it (see jobVerdict).
   function nextCard() {
-    const maxTries = CFG.maxTries || 2;
-    for (const c of listCards()) {
-      if (S.runTried.has(c.key)) continue;
-      const rec = seenRec(c.key);
-      let why = '';
-      if (c.applied || (rec && rec.applied)) why = 'already applied';
-      else if (!RX_INC.test(c.title)) why = 'title not in your role filter';
-      else if (RX_EXC.test(c.title)) why = 'excluded (seniority filter)';
-      else if (rec && rec.noEasy) why = 'no Easy Apply button';
-      else if (rec && rec.tries >= maxTries) why = `tried ${rec.tries}x before (${rec.last})`;
-      if (why) { skipNote(c, why); continue; }
-      return c;
-    }
+    for (const c of listCards()) if (!S.runTried.has(c.key)) return c;
     return null;
+  }
+  // the job open in the right-hand pane: its big title link and the company link next to it
+  function detailJob() {
+    let best = null, bestFs = 0;
+    for (const a of document.querySelectorAll('main a[href*="/jobs/view/"], main h1, main h1 a, main h2 a')) {
+      if (!isVisible(a)) continue;
+      const fs = parseFloat(getComputedStyle(a).fontSize) || 0;
+      if (fs >= 18 && fs > bestFs && txt(a)) { best = a; bestFs = fs; }
+    }
+    if (!best) return null;
+    let company = '', pane = null;
+    for (let n = best.parentElement, i = 0; n && i < 10; n = n.parentElement, i++) {
+      const c = n.querySelector('a[href*="/company/"]'); if (!company && c && txt(c)) company = txt(c);
+      if (/About the job/i.test(n.innerText || '')) { pane = n; break; }
+    }
+    const pt = (pane || best.parentElement?.parentElement?.parentElement || document.body).innerText || '';
+    return { title: txt(best).replace(/\s*\(Verified job\)/, ''), company, applied: /Application submitted|Applied \d+ (second|minute|hour|day|week|month)s? ago/i.test(pt), closed: /No longer accepting applications/i.test(pt) };
+  }
+  const sameTitle = (a, b) => { const n = x => norm(x).replace(/[^a-z0-9]+/g, ' ').trim(); return !!a && !!b && (n(a) === n(b) || n(a).startsWith(n(b)) || n(b).startsWith(n(a))); };
+  async function waitDetail(card, ms = 6000) {
+    const t0 = Date.now(); let d = null;
+    while (Date.now() - t0 < ms) { d = detailJob(); if (d && sameTitle(d.title, card.title)) { await sleep(rnd(250, 500)); return detailJob() || d; } await sleep(250); }
+    log('detail_mismatch', { card: card.title, pane: d && d.title });
+    return d;
+  }
+  // decide after reading the job: apply, or pass with a reason
+  function jobVerdict(card, d) {
+    const title = (d && d.title) || card.title, rec = seenRec(card.key), maxTries = CFG.maxTries || 2;
+    const inc = title.match(RX_INC), exc = title.match(RX_EXC);
+    if (!inc) return { why: 'not an AI / AI-technology role' };
+    if (exc) return { why: `"${exc[0].trim()}" role - excluded by your filter` };
+    if (card.applied || (d && d.applied) || (rec && rec.applied)) return { why: 'already applied', applied: true };
+    if (d && d.closed) return { why: 'no longer accepting applications' };
+    if (rec && rec.tries >= maxTries) return { why: `tried ${rec.tries}x before (${rec.last})` };
+    return { apply: true, match: inc[0].trim() };
   }
   function jobListBox() {
     const c = listCards()[0]; if (!c) return null;
@@ -879,20 +919,38 @@
   const dialogLoaded = () => { const d = applyDlg(); if (!d) return false; const t = d.innerText || ''; return /\d+\/\d+ pages|Review your application|Contact info/.test(t) || !!findBtn(d, ['Submit application', 'Next', 'Review']); };
   async function dialogReady(ms = 10000) { const t0 = Date.now(); while (Date.now() - t0 < ms) { if (dialogLoaded()) { await sleep(rnd(400, 800)); return true; } await sleep(250); } log('dialog_not_ready'); return false; }
   async function applyJob(card) {
-    S.job = { key: card.key, title: card.title, company: card.company, start: Date.now(), stats: {}, pages: [] };
-    S.runTried.add(card.key); persist();
-    log('job_start', { title: card.title, company: card.company, native: S.native });
-    decide('open', `Opening ${card.title} @ ${card.company}`); see('Opening job');
+    S.runTried.add(card.key);
+    see('Reading: ' + card.title);
     await click(card.el, 'card');
-    let eb = null; for (let i = 0; i < 20 && !eb; i++) { await sleep(400); eb = easyBtn(); }
+    const d = await waitDetail(card);
+    await pause(CFG.timing.readQuestion);                   // read the job before deciding
+    if (S.stopFlag) { S.runTried.delete(card.key); return 'stopped'; }   // stopped while reading: decide this job next time
+    const v = jobVerdict(card, d);
+    const title = (d && d.title) || card.title, company = (d && d.company) || card.company;
+    if (!v.apply) {
+      if (v.applied) S.seen[card.key] = { ...(seenRec(card.key) || {}), applied: true, t: Date.now() };
+      persist();
+      log('card_skip', { title, company, why: v.why });
+      decide('skip', `${title} @ ${company} - ${v.why}`);
+      return 'passed';
+    }
+    S.job = { key: card.key, title, company, start: Date.now(), stats: {}, pages: [] };
+    persist();
+    log('job_start', { title, company, match: v.match, native: S.native });
+    decide('open', `${title} @ ${company} - AI match "${v.match}", applying`); see('Opening Easy Apply');
+    let eb = easyBtn(); for (let i = 0; i < 15 && !eb; i++) { await sleep(400); eb = easyBtn(); }
     if (!eb) { const m = (document.querySelector('main')?.innerText || '').match(/No longer accepting applications|Applied \d+ \w+ ago|Application submitted|Apply on company website/i); return finishJob('skipped', 'no Easy Apply button' + (m ? ' (' + m[0] + ')' : '')); }
     await pause(CFG.timing.afterAction);
     await click(eb, 'easy apply');
-    for (let i = 0; i < 20 && !applyDlg(); i++) await sleep(400);
+    for (let i = 0; i < 20 && !applyDlg() && !S.stopFlag; i++) await sleep(400);
+    if (S.stopFlag) return finishJob('stopped');
     if (!applyDlg()) return finishJob('failed', 'dialog did not open');
     if (!(await dialogReady())) return finishJob('failed', 'dialog content did not load');
+    return formLoop(card);
+  }
+  async function formLoop(card) {
     for (let step = 0; step < 25; step++) {
-      if (S.stopFlag) { await abandon('stopped'); return finishJob('stopped'); }
+      if (S.stopFlag) return finishJob('stopped', applyDlg() ? 'paused - form left open' : '');
       await handlePopups();
       if (applyDlg() && !dialogLoaded()) await dialogReady(6000);
       const st = detect(); S.phase = st.kind; J().pages.push(st.kind + (st.pages ? ' ' + st.pages : ''));
@@ -936,6 +994,10 @@
   }
   function finishJob(result, note = '') {
     const j = S.job; if (!j) return result;
+    if (S.stopFlag && S.running && !/^applied/.test(result)) {          // stopped mid-job: not a failure, and not a try
+      result = 'stopped'; note = applyDlg() ? 'paused - form left open' : note;
+      if (applyDlg()) S.paused = { key: j.key, title: j.title, company: j.company };
+    }
     j.result = result; j.note = note; j.ms = Date.now() - j.start; j.end = new Date().toISOString();
     const s = j.stats; s.auto = s.auto || 0; s.questions = s.questions || 0;
     j.autoRate = s.questions ? Math.round(100 * ((s.auto + (s.prefill || 0)) / s.questions)) + '%' : 'n/a';
@@ -982,7 +1044,7 @@
     if (opts.input) CFG.input = opts.input;
     if (opts.autoSubmit !== undefined) CFG.autoSubmit = opts.autoSubmit;
     if (opts.onStuck) CFG.onStuck = opts.onStuck;
-    S.running = true; S.stopFlag = false; window.LEA.__running = true; S.runDone = 0; S.runMax = max; S.lastRun = null; S.runTried = new Set(); S.runSkipped = new Set();
+    S.running = true; S.stopFlag = false; S.runId = Date.now(); window.LEA.__running = true; S.runDone = 0; S.runMax = max; S.lastRun = null; S.runTried = new Set(); S.runSkipped = new Set();
     log('run_start', { version: VERSION, max, input: CFG.input, autoSubmit: CFG.autoSubmit });
     decide('open', `Run started - ${max} jobs`);
     await handshake();
@@ -996,6 +1058,14 @@
     }
     let done = 0, emptyPages = 0;
     try {
+      if (S.paused && applyDlg()) {                         // stopped mid-application: carry on from the same page
+        const p = S.paused; S.paused = null; S.runTried.add(p.key);
+        S.job = { key: p.key, title: p.title, company: p.company, start: Date.now(), stats: {}, pages: [] };
+        log('job_continue', { title: p.title, company: p.company }); decide('open', `Continuing ${p.title} @ ${p.company} from where it stopped`);
+        const res = await formLoop({ key: p.key, title: p.title, company: p.company });
+        if (/^applied/.test(res)) { done++; S.runDone = done; }
+      }
+      S.paused = null;
       while (!S.stopFlag && done < max) {
         const today = new Date().toISOString().slice(0, 10);
         if (S.day.date === today && S.day.count >= CFG.dailyCap) { log('daily_cap', { cap: CFG.dailyCap }); break; }
@@ -1010,6 +1080,7 @@
         emptyPages = 0;
         const res = await applyJob(card);
         if (/^applied/.test(res)) { done++; S.runDone = done; }
+        if (res === 'passed') { await sleep(rnd(300, 800)); continue; }   // read and passed - straight to the next job
         if (S.native) Bridge.send({ op: 'note' }, (() => { const t0 = Date.now(); return () => Date.now() - t0 > 350; })(), 1000);
         if (!S.stopFlag && done < max) { const w = rnd(...CFG.timing.betweenJobs); log('wait', { secs: Math.round(w / 1000) }); const t0 = Date.now(); while (Date.now() - t0 < w && !S.stopFlag) await sleep(500); }
       }
@@ -1054,9 +1125,11 @@
     LS.ns = ns;
     const def = { log: [], seq: 0, learned: {}, lastRun: null, records: [], queue: [], seen: {}, jobs: [], day: { date: '', count: 0 } };
     for (const k of STATE_KEYS) S[k] = LS.get(k, def[k]);
+    if (profile && profile.learned && typeof profile.learned === 'object') S.learned = { ...profile.learned };   // the profile file is the source
+    learnedSent = profile && profile.learned ? JSON.stringify(S.learned) : null;     // older data -> sent once to the file
     BASE = PM.withProfile(GENERIC, profile || null);
     applyOverrides(profile ? PM.freshOverrides(overrides, profile) : {});
-    S.profileLoaded = true;
+    S.profileLoaded = true; syncLearned();
     log('user', { id: profile ? profile.id : null, name: profile ? profile.name : null });
     if (!profile) decide('issue', 'No user set up - run onboard.bat, add a user, then reload this tab');
     else decide('page', 'Applying as ' + profile.name);
@@ -1132,8 +1205,13 @@
     reset(what = 'log') { if (what === 'all') { S.log = []; S.jobs = []; S.seen = {}; S.queue = []; } else S.log = []; persist(); return 'reset ' + what; },
     _debug: { detect, questions, resolve, fitOption, listCards, nextCard, handshake },
   };
+  // the control panel shows this status; send it whenever it changes
+  let lastStatusJson = '';
+  setInterval(() => { try { const st = window.LEA.status(); st.decisions = S.decisions.slice(0, 6); const j = JSON.stringify(st); if (j !== lastStatusJson) { lastStatusJson = j; emit('status', st); } } catch (e) { } }, 1000);
   log('loaded', { version: VERSION });
   emit('ready', { version: VERSION, url: location.pathname });
+  // the bridge may not have been listening yet - keep asking for the user until the profile arrives
+  (async () => { for (let i = 0; i < 20 && !S.profileLoaded; i++) { await sleep(1000); if (!S.profileLoaded) emit('ready', { version: VERSION, url: location.pathname, retry: i + 1 }); } })();
   (async () => {
     const pr = LS.get('pendingRun', null, true);
     if (!pr || Date.now() - pr.at > 3 * 60 * 1000) return;
