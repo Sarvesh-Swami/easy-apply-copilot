@@ -14,6 +14,11 @@ $ExtDir = Join-Path $Root 'extension'
 $ProfDir = Join-Path $ExtDir 'profiles'
 $IndexFile = Join-Path $ProfDir 'index.json'
 $QbFile = Join-Path $Root 'kb\update_question_bank.md'
+$JobsDir = Join-Path $Root 'keywords\jobs'
+$ResumeDir = Join-Path $Root 'resume'
+$AppliedDir = Join-Path $Root 'applied'
+$PyExe = Join-Path $Root 'keywords\.venv\Scripts\python.exe'
+if (-not $Shared.tailors) { $Shared.tailors = [hashtable]::Synchronized(@{}) }
 $LogFile = Join-Path $Root 'logs\server.log'
 $Json = New-Object System.Web.Script.Serialization.JavaScriptSerializer
 $Json.MaxJsonLength = 64MB
@@ -139,6 +144,188 @@ function Write-QuestionRecord($rec) {
         [System.IO.File]::AppendAllText($QbFile, (ConvertTo-JsonText $rec) + "`r`n", $Utf8)
     } catch { SLog ('question bank write failed: ' + $_.Exception.Message) }
 }
+# collect mode: one file per LinkedIn job, written once (a job seen again keeps its first file)
+function Save-JobCapture($d) {
+    $id = [string]$d['job_id']
+    if ($id -notmatch '^\d{4,15}$') { SLog "job capture without a valid id: $id"; return }
+    if (-not (Test-Path -LiteralPath $JobsDir)) { New-Item -ItemType Directory -Force -Path $JobsDir | Out-Null }
+    $f = Join-Path $JobsDir ($id + '.json')
+    if (Test-Path -LiteralPath $f) { return }
+    $job = New-Dict
+    $job['schema'] = 1; $job['source'] = 'linkedin'
+    foreach ($k in 'job_id', 'url', 'title', 'company', 'location', 'workplace', 'employment_type', 'posted', 'applicants', 'easy_apply', 'applied', 'captured_at', 'user', 'search') { $job[$k] = $d[$k] }
+    $job['about'] = $d['about']
+    $ex = New-Dict; $ex['status'] = 'pending'; $job['extraction'] = $ex
+    $rv = New-Dict; $rv['status'] = 'draft'; $rv['notes'] = ''; $job['review'] = $rv
+    $tmp = $f + '.tmp'
+    [System.IO.File]::WriteAllText($tmp, (ConvertTo-JsonText $job 0), $Utf8)
+    Move-Item -LiteralPath $tmp -Destination $f -Force
+}
+# ---------------- custom resume per job (resume\tailor\for_job.py) ----------------
+# The tab sends "tailor_request" as soon as it decides to apply; Python builds resume\out\<job id>\resume.pdf
+# in the background (this server never waits for it); when it is done the PDF goes to the tab as the
+# "resumeReady" command, and the tab uploads it on the Resume step. Any failure -> the tab keeps your usual resume.
+function Send-ResumeResult([string]$jobId, $res) {
+    $a = New-Dict
+    $a['job_id'] = $jobId; $a['ok'] = $false
+    foreach ($k in 'filename', 'coverage_before', 'coverage_after', 'theme', 'error') { if (Has $res $k) { $a[$k] = $res[$k] } }
+    if ((Has $res 'ok') -and $res['ok'] -and (Has $res 'pdf') -and (Test-Path -LiteralPath ([string]$res['pdf']))) {
+        $a['b64'] = [System.Convert]::ToBase64String([System.IO.File]::ReadAllBytes([string]$res['pdf']))
+        $a['ok'] = $true
+    }
+    [void](Queue-Cmd 'page' 'resumeReady' $a)
+    SLog ("resume for job $jobId " + $(if ($a['ok']) { 'ready (' + $a['coverage_before'] + '% -> ' + $a['coverage_after'] + '% of the job)' } else { 'not built: ' + $a['error'] }))
+}
+function User-ResumeDir([string]$user) { return (Join-Path (Join-Path $ResumeDir 'users') $user) }
+function Find-PdfLatex {
+    $c = Get-Command pdflatex -ErrorAction SilentlyContinue
+    if ($c) { return $c.Source }
+    # installed after this window opened (PATH not refreshed yet): look where MiKTeX puts it
+    foreach ($b in @($env:LOCALAPPDATA, $env:ProgramFiles)) {
+        if (-not $b) { continue }
+        $f = Join-Path $b 'Programs\MiKTeX\miktex\bin\x64\pdflatex.exe'; if (Test-Path -LiteralPath $f) { return $f }
+        $f = Join-Path $b 'MiKTeX\miktex\bin\x64\pdflatex.exe'; if (Test-Path -LiteralPath $f) { return $f }
+    }
+    return ''
+}
+function Resume-Status([string]$user) {
+    $d = New-Dict
+    $dir = $(if ($user) { User-ResumeDir $user } else { $null })
+    $d['has_base'] = [bool]($dir -and (Test-Path -LiteralPath (Join-Path $dir 'base.tex')))
+    $d['has_library'] = [bool]($dir -and (Test-Path -LiteralPath (Join-Path $dir 'library.json')))
+    $d['marks'] = $null
+    if ($dir) { $m = Join-Path $dir 'marks.json'; if (Test-Path -LiteralPath $m) { try { $d['marks'] = Read-JsonFile $m } catch {} } }
+    $d['python'] = [bool](Test-Path -LiteralPath $PyExe)
+    $d['pdflatex'] = Find-PdfLatex
+    return $d
+}
+# Upload of a user's LaTeX resume: resume\tailor\mark.py adds the markers and test-builds it (blocks this request
+# for up to ~2.5 minutes; it only happens on the Users page). If the build hangs (MiKTeX dialog) it is marked
+# without the test build, so the resume is still saved.
+function Save-ResumeBase([string]$user, [string]$tex) {
+    $dir = User-ResumeDir $user
+    if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Force -Path $dir | Out-Null }
+    $up = Join-Path $dir 'upload.tex'
+    [System.IO.File]::WriteAllText($up, $tex, (New-Object System.Text.UTF8Encoding($false)))
+    $script = Join-Path (Join-Path $ResumeDir 'tailor') 'mark.py'
+    $res = $null
+    foreach ($extra in @(@(), @('--no-build'))) {
+        $out = Join-Path $dir 'mark.out.txt'; $err = Join-Path $dir 'mark.err.txt'
+        $pargs = @(('"' + $script + '"'), '--user', $user, '--in', ('"' + $up + '"')) + $extra
+        $p = Start-Process -FilePath $PyExe -ArgumentList $pargs -WorkingDirectory $Root -WindowStyle Hidden `
+            -RedirectStandardOutput $out -RedirectStandardError $err -PassThru
+        if (-not $p.WaitForExit(150000)) {
+            try { $p.Kill() } catch {}
+            SLog "resume upload for $user - test build took too long, saving without it"
+            continue
+        }
+        $last = ''
+        try { $last = @(Get-Content -LiteralPath $out -Encoding UTF8 | Where-Object { $_.Trim().StartsWith('{') })[-1] } catch {}
+        if ($last) { $res = $Json.DeserializeObject($last) }
+        else { $e = ''; try { $e = Get-Content -LiteralPath $err -Raw -Encoding UTF8 } catch {}; $res = Err ('no result from Python: ' + $(if ($e) { $e.Substring([Math]::Max(0, $e.Length - 300)) } else { 'exit code ' + $p.ExitCode })) }
+        if ($extra.Count -gt 0 -and $res -and (Has $res 'warnings')) { $res['warnings'] = @($res['warnings']) + @('the test build took too long (MiKTeX may be installing packages) - run resume\setup.bat once') }
+        break
+    }
+    foreach ($f in 'upload.tex', 'mark.out.txt', 'mark.err.txt') { try { Remove-Item -LiteralPath (Join-Path $dir $f) -ErrorAction SilentlyContinue } catch {} }
+    if (-not $res) { $res = Err 'could not process the resume' }
+    SLog ("resume uploaded for $user - " + $(if ((Has $res 'ok') -and $res['ok']) { 'ok' } else { [string]$res['error'] }))
+    return $res
+}
+function Start-Tailor($d) {
+    $id = [string]$d['job_id']
+    if ($id -notmatch '^\d{4,15}$') { return }
+    if ($Shared.tailors.ContainsKey($id)) { return }                       # already being built
+    $fail = New-Dict; $fail['ok'] = $false
+    $user = [string]$d['user']
+    if (-not $user -or -not (Test-Path -LiteralPath (Join-Path (User-ResumeDir $user) 'base.tex'))) { $fail['error'] = "no resume uploaded for this user - add your .tex on the Users page (Resume step)"; Send-ResumeResult $id $fail; return }
+    if (-not (Test-Path -LiteralPath $PyExe)) { $fail['error'] = 'Python environment missing - run resume\setup.bat'; Send-ResumeResult $id $fail; return }
+    $reqDir = Join-Path (Join-Path $ResumeDir 'out') '_requests'
+    if (-not (Test-Path -LiteralPath $reqDir)) { New-Item -ItemType Directory -Force -Path $reqDir | Out-Null }
+    $req = Join-Path $reqDir ($id + '.json'); $out = Join-Path $reqDir ($id + '.out.txt'); $err = Join-Path $reqDir ($id + '.err.txt')
+    [System.IO.File]::WriteAllText($req, (ConvertTo-JsonText $d 0), $Utf8)
+    $script = Join-Path (Join-Path $ResumeDir 'tailor') 'for_job.py'
+    try {
+        $p = Start-Process -FilePath $PyExe -ArgumentList @(('"' + $script + '"'), '--in', ('"' + $req + '"')) -WorkingDirectory $Root `
+            -WindowStyle Hidden -RedirectStandardOutput $out -RedirectStandardError $err -PassThru
+    } catch { $fail['error'] = 'could not start Python: ' + $_.Exception.Message; Send-ResumeResult $id $fail; return }
+    $t = @{ proc = $p; out = $out; err = $err; started = [DateTime]::UtcNow }
+    $Shared.tailors[$id] = $t
+    SLog "building resume for job $id ($([string]$d['title']) @ $([string]$d['company']))"
+}
+function Check-Tailors {
+    foreach ($id in @($Shared.tailors.Keys)) {
+        $t = $Shared.tailors[$id]
+        $age = ([DateTime]::UtcNow - $t.started).TotalSeconds
+        if (-not $t.proc.HasExited -and $age -lt 120) { continue }
+        $Shared.tailors.Remove($id)
+        $res = New-Dict; $res['ok'] = $false
+        if (-not $t.proc.HasExited) { try { $t.proc.Kill() } catch {}; $res['error'] = 'resume build took over 2 minutes' }
+        else {
+            $last = ''
+            try { $last = @(Get-Content -LiteralPath $t.out -Encoding UTF8 | Where-Object { $_.Trim().StartsWith('{') })[-1] } catch {}
+            if ($last) { try { $res = $Json.DeserializeObject($last) } catch { $res['error'] = 'unreadable result: ' + $last.Substring(0, [Math]::Min(200, $last.Length)) } }
+            else {
+                $e = ''; try { $e = (Get-Content -LiteralPath $t.err -Raw -Encoding UTF8) } catch {}
+                $res['error'] = 'no result from Python: ' + $(if ($e) { $e.Substring([Math]::Max(0, $e.Length - 300)) } else { 'exit code ' + $t.proc.ExitCode })
+            }
+        }
+        Send-ResumeResult $id $res
+    }
+}
+
+# ---------------- applied jobs: applied\<job title>\ (job.json + the resume that was sent) ----------------
+function Safe-Name([string]$s) {
+    $n = ($s -replace '[\\/:*?"<>|\x00-\x1f]', ' ' -replace '\s+', ' ').Trim().TrimEnd('.').Trim()
+    if ($n.Length -gt 80) { $n = $n.Substring(0, 80).Trim() }
+    return $n
+}
+function Save-Applied($d) {
+    $id = [string]$d['job_id']
+    if ($id -notmatch '^\d{4,15}$') { SLog "applied job without a valid id: $id"; return }
+    if (-not (Test-Path -LiteralPath $AppliedDir)) { New-Item -ItemType Directory -Force -Path $AppliedDir | Out-Null }
+    $title = Safe-Name ([string]$d['title']); if (-not $title) { $title = $id }
+    $company = Safe-Name ([string]$d['company'])
+    # one folder per job, named by its title; another job with the same title gets " - company", then " (job id)"
+    $folder = $null
+    foreach ($name in @($title, ($title + ' - ' + $company), ($title + ' - ' + $company + ' (' + $id + ')'))) {
+        $f = Join-Path $AppliedDir $name
+        $jf = Join-Path $f 'job.json'
+        if (-not (Test-Path -LiteralPath $f)) { $folder = $f; break }
+        $old = $null; try { $old = Read-JsonFile $jf } catch {}
+        if ($old -and [string]$old['job_id'] -eq $id) { $folder = $f; break }
+    }
+    if (-not $folder) { $folder = Join-Path $AppliedDir ($title + ' (' + $id + ')') }
+    if (-not (Test-Path -LiteralPath $folder)) { New-Item -ItemType Directory -Force -Path $folder | Out-Null }
+    $job = New-Dict
+    foreach ($k in 'job_id', 'title', 'company', 'url', 'location', 'workplace', 'employment_type', 'posted', 'applicants', 'user', 'result', 'note') { if (Has $d $k) { $job[$k] = $d[$k] } }
+    $job['applied_at'] = (Get-Date).ToString('yyyy-MM-ddTHH:mm:ss')
+    $r = $d['resume']; $resume = New-Dict
+    $outDir = Join-Path (Join-Path (Join-Path $ResumeDir 'out') ([string]$d['user'])) $id
+    $src = Join-Path $outDir 'resume.pdf'
+    if ($r -and $r['custom'] -and (Test-Path -LiteralPath $src)) {
+        $fn = Safe-Name ([string]$r['filename']); if (-not $fn) { $fn = 'resume.pdf' }
+        Copy-Item -LiteralPath $src -Destination (Join-Path $folder $fn) -Force
+        $resume['sent'] = 'custom'; $resume['file'] = $fn
+        foreach ($k in 'coverage_before', 'coverage_after', 'theme') { if (Has $r $k) { $resume[$k] = $r[$k] } }
+        $ch = Join-Path $outDir 'changes.json'
+        if (Test-Path -LiteralPath $ch) { Copy-Item -LiteralPath $ch -Destination (Join-Path $folder 'resume-changes.json') -Force }
+    } else {
+        $resume['sent'] = 'default'; $resume['file'] = $(if ($r) { [string]$r['file'] } else { '' })
+        $resume['why'] = $(if ($r -and $r['why']) { [string]$r['why'] } else { 'no custom resume for this job' })
+    }
+    $job['resume'] = $resume
+    $kw = Join-Path $JobsDir ($id + '.json')
+    if (Test-Path -LiteralPath $kw) {
+        try { $k = Read-JsonFile $kw; $job['description'] = $k['about']['text']
+              if ((Has $k 'review') -and $k['review']['status'] -eq 'verified') { $job['keywords'] = $k['review']['final_keywords'] }
+              elseif ((Has $k 'extraction') -and (Has $k['extraction'] 'keywords')) { $job['keywords'] = @($k['extraction']['keywords'] | ForEach-Object { $_['name'] }) } } catch {}
+    }
+    $tmp = Join-Path $folder 'job.json.tmp'
+    [System.IO.File]::WriteAllText($tmp, (ConvertTo-JsonText $job 0), $Utf8)
+    Move-Item -LiteralPath $tmp -Destination (Join-Path $folder 'job.json') -Force
+    SLog "applied: $([string]$d['title']) @ $([string]$d['company']) -> $folder"
+}
+
 function Save-Learned($data) {
     $uid = [string]$data['user']; if (-not $uid) { return }
     $p = Get-Profile $uid; if (-not $p) { return }
@@ -220,6 +407,7 @@ function Handle($ctx) {
         '/api/ext/poll' {
             $Shared.extSeen = [DateTime]::UtcNow.Ticks
             $Shared.extVersion = [string]$q['v']
+            try { Check-Tailors } catch { SLog ('resume check failed: ' + $_.Exception.Message) }
             $out = New-Object System.Collections.ArrayList
             [System.Threading.Monitor]::Enter($Shared.cmds.SyncRoot)
             try { foreach ($c in $Shared.cmds) { [void]$out.Add($c) }; $Shared.cmds.Clear() } finally { [System.Threading.Monitor]::Exit($Shared.cmds.SyncRoot) }
@@ -232,6 +420,13 @@ function Handle($ctx) {
                 if ($type -eq 'status') { $Shared.status = $data; $Shared.statusAt = [DateTime]::UtcNow.Ticks }
                 elseif ($type -eq 'learned') { Save-Learned $data }
                 elseif ($type -eq 'record') { Write-QuestionRecord $data }
+                elseif ($type -eq 'job_capture') { Save-JobCapture $data }
+                elseif ($type -eq 'resume_upload') {
+                    SLog ("resume upload for job $([string]$data['job_id']): " + $(if ($data['ok']) { 'OK - ' + [string]$data['file'] } else { 'FAILED - ' + [string]$data['why'] + ' | file inputs: ' + (@($data['inputs']) -join ', ') + ' | resumes listed: ' + (@($data['radios']) -join ', ') }))
+                    if (-not $data['ok'] -and $data['html']) { try { [System.IO.File]::WriteAllText((Join-Path (Split-Path $LogFile) ('resume-upload-' + [string]$data['job_id'] + '.html')), [string]$data['html'], $Utf8) } catch {} }
+                }
+                elseif ($type -eq 'tailor_request') { try { Start-Tailor $data } catch { SLog ('resume start failed: ' + $_.Exception.Message) } }
+                elseif ($type -eq 'job_applied') { try { Save-Applied $data } catch { SLog ('saving applied job failed: ' + $_.Exception.Message) }; Add-Event $type $data }
                 else {
                     if ($type -eq 'help') { $Shared.help = $data }
                     elseif ($type -eq 'help_done') { $Shared.help = $null }
@@ -270,6 +465,10 @@ function Handle($ctx) {
             if ($Shared.results.ContainsKey($id)) { $d['done'] = $true; $d['data'] = $Shared.results[$id]; $Shared.results.Remove($id) } else { $d['done'] = $false }
             Send-Json $ctx $d; return
         }
+        '/api/keywords/ids' {
+            $ids = @(); if (Test-Path -LiteralPath $JobsDir) { $ids = @(Get-ChildItem -LiteralPath $JobsDir -Filter '*.json' | ForEach-Object { $_.BaseName }) }
+            $d = New-Dict; $d['ids'] = $ids; $d['count'] = $ids.Count; Send-Json $ctx $d; return
+        }
         '/api/profile' {
             $ix = Get-Index; $d = New-Dict; $d['index'] = $ix
             $d['profile'] = $(if ($ix['active']) { Get-Profile $ix['active'] } else { $null })
@@ -291,6 +490,19 @@ function Handle($ctx) {
             if ($section -eq 'facts' -or $section -eq 'whole') { $ix = Get-Index; [void](Save-Index $ix['active']) }
             if (Ext-Connected) { [void](Queue-Cmd 'bg' 'pushProfile' $null) }
             Send-Json $ctx (Ok @{ updated = $p['updated']; applied = (Ext-Connected) }); return
+        }
+        '/api/resume/status' {
+            Send-Json $ctx (Resume-Status ([string]$q['user'])); return
+        }
+        '/api/resume/base' {
+            $id = [string]$body['id']; $tex = [string]$body['tex']
+            if (-not $id -or -not (Get-Profile $id)) { Send-Json $ctx (Err "no such user: $id"); return }
+            if ($tex.Length -lt 50 -or $tex -notmatch '\\begin\{document\}') { Send-Json $ctx (Err 'that is not a LaTeX resume (.tex with \begin{document})'); return }
+            if ($tex.Length -gt 500KB) { Send-Json $ctx (Err 'the .tex file is too large'); return }
+            if (-not (Test-Path -LiteralPath $PyExe)) { Send-Json $ctx (Err 'Python environment missing - run resume\setup.bat first'); return }
+            $r = Save-ResumeBase $id $tex
+            $r['status'] = Resume-Status $id
+            Send-Json $ctx $r; return
         }
         '/api/users' {
             $ix0 = Get-Index; $ix = Save-Index $ix0['active']

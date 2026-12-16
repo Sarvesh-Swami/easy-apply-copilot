@@ -277,3 +277,19 @@ td.mono { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-
 #usersTable td.ctl { white-space: normal; min-width: 150px; }
 #usersTable td.ctl button { margin: 2px 0 2px 4px; }
 #usersTable td { vertical-align: middle; }
+.row-inline { display: flex; align-items: flex-end; gap: 16px; flex-wrap: wrap; }
+.row-inline label { width: 140px; }
+.row-inline label.check { width: auto; flex-direction: row; align-items: center; gap: 8px; font-weight: 400; padding-bottom: 9px; }
+.row-inline label.check input { width: 16px; height: 16px; padding: 0; accent-color: var(--accent); }
+.row-inline .grow { flex: 1; }
+
+.wiz-resume { padding: 12px 0; display: grid; gap: 8px; }
+.wiz-resume label.l { font-weight: 600; font-size: 13px; }
+.wiz-resume .hint { white-space: normal; font-size: 12px; line-height: 1.45; }
+.wiz-resume code { font-size: 11.5px; }
+.wiz-resume .rs-now { font-size: 13px; }
+.wiz-resume ul { margin: 0; padding-left: 0; list-style: none; font-size: 12.5px; display: grid; gap: 3px; }
+.wiz-resume .rs-warn li { color: var(--muted); }
+.wiz-resume .rs-warn li::before { content: "! "; color: var(--warn, #b26a00); font-weight: 700; }
+.wiz-resume .rs-check .ok { color: var(--ok, #188038); }
+.wiz-resume .rs-check .no { color: var(--danger, #d93025); }

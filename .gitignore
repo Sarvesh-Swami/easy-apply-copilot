@@ -33,3 +33,24 @@ kb/update_question_bank.md
 kb/bank.json
 kb/learned.json
 kb/job_apply_kb.json
+
+# --- keyword extraction ---
+# saved job descriptions and their keywords (grows every day, not committed)
+keywords/jobs/
+keywords/.venv/
+keywords/.chrome-profile/
+
+# --- resume tailoring ---
+# each person's resume, wordings, overrides and test answer keys (uploaded on the Users page)
+resume/users/
+# tailored resumes hold personal details and are rebuilt any time
+resume/out/
+# one folder per job you applied to (job.json + the resume that was sent)
+applied/
+# build scratch and the line-measure cache (rebuilt automatically)
+resume/data/.probe/
+resume/data/measure_cache.json
+# old single-user locations (moved to resume/users/<id>/ - delete them on your PC)
+resume/base/
+resume/tracks/
+resume/data/library.json

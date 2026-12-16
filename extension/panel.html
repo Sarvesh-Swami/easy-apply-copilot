@@ -125,7 +125,7 @@
               <label>Mouse &amp; keyboard<select id="runInput"><option value="real">Real mouse only</option><option value="auto">Real, else in-page</option><option value="dom">In-page only</option></select></label>
               <label>Submit<select id="runSubmit"><option value="true">Submit</option><option value="false">Dry run (discard)</option></select></label>
             </div>
-            <p class="note">Open a LinkedIn jobs search with the Easy Apply filter first, and start <code>start-hands.bat</code> for the real mouse and keyboard.</p>
+            <p class="note">Open a LinkedIn jobs search with the Easy Apply filter first.</p>
           </div>
           <div class="card">
             <div class="card-head"><h2>Live decisions</h2><button id="btnResetTries" class="btn ghost sm" title="Lets jobs that failed or were abandoned be tried again"><svg><use href="#i-refresh"/></svg>Retry failed jobs</button></div>
@@ -161,6 +161,7 @@
           <div class="toggles">
             <label class="toggle"><input id="setOptional" type="checkbox"><span class="track"></span><span>Fill optional questions too (ask if unknown)</span></label>
             <label class="toggle"><input id="setDesktop" type="checkbox"><span class="track"></span><span>Desktop popup + beep from the hands when stuck</span></label>
+            <label class="toggle"><input id="setTailor" type="checkbox"><span class="track"></span><span>Custom resume for every job (built from resume\base\&lt;you&gt;.tex, uploaded on the Resume step)</span></label>
           </div>
         </div>
         <div class="card">

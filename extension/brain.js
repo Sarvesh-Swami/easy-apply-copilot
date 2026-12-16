@@ -8,7 +8,7 @@
   const CFG = window.LEA_CONFIG;
   if (!CFG) throw new Error('LEA_CONFIG missing - load config.js first');
   if (window.LEA && window.LEA.__running) return 'LEA already running';
-  const VERSION = '0.6.0';
+  const VERSION = '0.7.0';
   const PM = window.LEA_PROFILE;                        // profile-merge.js
   const GENERIC = JSON.parse(JSON.stringify(CFG));      // config.js as shipped: generic rules, no person
 
@@ -390,7 +390,7 @@
     if (sig === 'hold' && S.pending && !S.pending.hold) { S.pending.hold = true; if (S.job) S.job.humanInLoop = true; log('help_hold', { from: 'message copied' }); emit('help_hold', {}); }
   }, true);
   function islandStatus() {
-    const j = S.job; return { r: S.running ? 1 : 0, n: S.native ? 1 : 0, j: j ? String(j.title).slice(0, 56) : '', c: j ? String(j.company).slice(0, 34) : '', p: S.seeing || S.phase || '', a: S.day.count || 0, d: S.runDone || 0, m: S.runMax || 0, w: S.pending ? (S.pending.hold ? 2 : 1) : 0, rs: (!S.running && S.lastRun) ? S.lastRun.remaining : 0, hp: CFG.helper || 'claude', dz: S.decisions.map(d => [d.k, d.t.slice(0, 70), d.at]) };
+    const j = S.job; return { r: S.running ? 1 : 0, n: S.native ? 1 : 0, j: j ? String(j.title).slice(0, 56) : '', c: j ? String(j.company).slice(0, 34) : '', p: S.seeing || S.phase || '', a: S.day.count || 0, d: S.runDone || 0, m: S.runMax || 0, w: S.pending ? (S.pending.hold ? 2 : 1) : 0, rs: (!S.running && S.lastRun) ? S.lastRun.remaining : 0, fz: (!S.running && S.finished) ? S.finished.applied + '/' + S.finished.max : '', hp: CFG.helper || 'claude', dz: S.decisions.map(d => [d.k, d.t.slice(0, 70), d.at]) };
   }
   addEventListener('keydown', e => {
     if (!e.isTrusted) return; T.lastKey = Date.now();
@@ -682,14 +682,90 @@
   }
 
   // ---------- page handler ----------
+  // ---------- custom resume per job (built by the app: resume\tailor\for_job.py) ----------
+  const RESUMES = {};                                         // job id -> { ok, filename, b64, coverage..., error } (not saved: PDFs are big)
+  function requestResume(meta) {
+    const j = S.job; if (!j) return;
+    if (CFG.tailorResume === false) { j.resume = { state: 'off', why: 'custom resume is off in Settings' }; return; }
+    const about = readAbout();
+    if (!meta.job_id || !about || about.text.length < 80) { j.resume = { state: 'none', why: !meta.job_id ? 'no job id' : 'no job description found' }; log('resume_skip', j.resume); return; }
+    j.resume = { state: 'pending', job_id: meta.job_id, asked: Date.now() };
+    const u = CFG.user || {};
+    emit('tailor_request', { ...meta, user: u.id || '', user_name: u.name || [CFG.facts.first_name, CFG.facts.last_name].filter(Boolean).join(' '), captured_at: new Date().toISOString(), search: CFG.search ? CFG.search.keywords : '', about: { text: about.text, chars: about.text.length, truncated: about.truncated } });
+    log('resume_request', { job: meta.job_id, chars: about.text.length });
+  }
+  function resumeFileInput(d) {
+    const ins = [...d.querySelectorAll('input[type=file]')];
+    const near = el => { for (let n = el.parentElement, i = 0; n && i < 5; n = n.parentElement, i++) { const t = (n.innerText || '').toLowerCase(); if (t.length > 4) return t; } return ''; };
+    return ins.find(i => /resume|\bcv\b/i.test((i.id || '') + ' ' + (i.name || '') + ' ' + (i.getAttribute('aria-label') || '')))
+      || ins.find(i => /resume|\bcv\b/.test(near(i)) && !/cover letter/.test(near(i)))
+      || (ins.length === 1 && resumeRadios(d).length ? ins[0] : null);
+  }
+  const radioFor = (d, filename) => { const stem = filename.replace(/\.pdf$/i, '').toLowerCase(); return resumeRadios(d).find(r => (r.getAttribute('aria-label') || '').toLowerCase().startsWith(stem)); };
+  function uploadReport(d, r, ok, why) {                    // the app writes it to logs\server.log (+ the page part on failure)
+    const inp = resumeFileInput(d);
+    const area = (inp && (inp.closest('.jobs-document-upload, section, fieldset, form') || inp.parentElement)) || d;
+    emit('resume_upload', { job_id: r.job_id, file: r.filename, ok, why: why || '', inputs: [...d.querySelectorAll('input[type=file]')].map(i => i.id || i.name || '(no id)'),
+      radios: resumeRadios(applyDlg() || d).map(x => x.getAttribute('aria-label')).slice(0, 8), html: ok ? '' : String(area.outerHTML || '').slice(0, 30000) });
+  }
+  async function uploadResume(d, r) {
+    const res = await uploadResumeCore(d, r);
+    try { uploadReport(applyDlg() || d, r, res.ok, res.why); } catch (e) { }
+    uploadResume.why = res.why || '';
+    return res.ok;
+  }
+  async function uploadResumeCore(d, r) {
+    const inp = resumeFileInput(d);
+    if (!inp) { log('resume_upload', { ok: false, why: 'no upload field on this page' }); return { ok: false, why: 'no upload field on this page' }; }
+    const bin = atob(r.b64), bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    const dt = new DataTransfer();
+    dt.items.add(new File([bytes], r.filename, { type: 'application/pdf', lastModified: Date.now() }));
+    const before = resumeRadios(d).length;
+    inp.files = dt.files;
+    inp.dispatchEvent(new Event('input', { bubbles: true })); inp.dispatchEvent(new Event('change', { bubbles: true }));
+    see('Uploading your resume for this job');
+    for (let i = 0; i < 50; i++) {                          // LinkedIn uploads it and lists it on top (up to ~20 s)
+      await sleep(400);
+      const dd = applyDlg() || d;
+      if (radioFor(dd, r.filename) && resumeRadios(dd).length >= before) { log('resume_upload', { ok: true, file: r.filename, kb: Math.round(bytes.length / 1024) }); return { ok: true }; }
+      const err = (dd.innerText || '').match(/(file|upload)[^.\n]{0,60}(failed|too large|exceed|not supported|error)[^.\n]{0,40}/i);
+      if (err) { log('resume_upload', { ok: false, why: err[0] }); return { ok: false, why: err[0] }; }
+    }
+    log('resume_upload', { ok: false, why: 'LinkedIn did not list the uploaded file' }); return { ok: false, why: 'LinkedIn did not list the uploaded file within 20 s' };
+  }
+  async function chooseResume(d) {
+    const rr = resumeRadios(d), j = S.job || {}, rs = j.resume || {};
+    if (!rr.length && !resumeFileInput(d)) return;
+    if (rs.state === 'pending') {                            // still being built: wait a little, then go on with your usual resume
+      const wait = (CFG.resumeWaitSec || 45) * 1000;
+      while (!RESUMES[rs.job_id] && Date.now() - rs.asked < wait && !S.stopFlag) { see('Waiting for your custom resume'); await sleep(500); }
+      const got = RESUMES[rs.job_id];
+      if (!got) { rs.state = 'failed'; rs.why = 'not ready after ' + Math.round(wait / 1000) + ' s'; }
+      else if (!got.ok) { rs.state = 'failed'; rs.why = got.error || 'not built'; }
+      else {
+        Object.assign(rs, { filename: got.filename, coverage_before: got.coverage_before, coverage_after: got.coverage_after, theme: got.theme });
+        rs.state = (await uploadResume(d, { ...got, job_id: rs.job_id })) ? 'uploaded' : 'failed';
+        if (rs.state === 'failed') rs.why = 'upload did not work: ' + (uploadResume.why || 'unknown');
+        delete RESUMES[rs.job_id];
+      }
+      if (rs.state === 'uploaded') decide('answer', `Resume: custom for this job (${got.coverage_before}% -> ${got.coverage_after}% of its keywords)`);
+      else { log('resume_fallback', { why: rs.why }); decide('page', 'Custom resume not used (' + rs.why + ') - using your usual one'); }
+    }
+    const dd = applyDlg() || d;
+    // without a custom one: your usual resume = the newest upload that is NOT a per-job resume of ours ("<You>_Resume_<Company>.pdf")
+    const u = CFG.user || {}, mine = ((u.name || [CFG.facts.first_name, CFG.facts.last_name].filter(Boolean).join(' ')).replace(/[^A-Za-z0-9]+/g, ' ').trim().split(/\s+/).join('_') + '_Resume_').toLowerCase();
+    const usual = resumeRadios(dd).find(r => !(r.getAttribute('aria-label') || '').toLowerCase().startsWith(mine)) || resumeRadios(dd)[0];
+    const want = (rs.state === 'uploaded' && radioFor(dd, rs.filename)) || usual;
+    if (!want) return;
+    const file = want.getAttribute('aria-label') || '';
+    if (rs.state !== 'uploaded') rs.file = file;
+    if (!want.checked) { await click(want, 'resume'); log('resume_select', { file }); if (rs.state !== 'uploaded') decide('answer', 'Resume: ' + file); }
+  }
+
   async function fillPage() {
     const d = applyDlg(); if (!d) return true;
-    const rr = resumeRadios(d);
-    if (rr.length) {
-      const want = rr[0];                                    // always the first resume in LinkedIn's list (the newest upload)
-      const file = want.getAttribute('aria-label') || '';
-      if (!want.checked) { await click(want, 'resume'); log('resume_select', { file }); decide('answer', 'Resume: ' + file); }
-    }
+    await chooseResume(d);
     for (const f of questions(d)) {
       if (S.stopFlag) return false;
       see('Reading: ' + f.q.replace(/\*$/, ''));
@@ -855,6 +931,15 @@
     return null;
   }
   // the job open in the right-hand pane: its big title link and the company link next to it
+  function detailJobEl() {
+    let best = null, bestFs = 0;
+    for (const a of document.querySelectorAll('main a[href*="/jobs/view/"], main h1, main h1 a, main h2 a')) {
+      if (!isVisible(a)) continue;
+      const fs = parseFloat(getComputedStyle(a).fontSize) || 0;
+      if (fs >= 18 && fs > bestFs && txt(a)) { best = a; bestFs = fs; }
+    }
+    return best;
+  }
   function detailJob() {
     let best = null, bestFs = 0;
     for (const a of document.querySelectorAll('main a[href*="/jobs/view/"], main h1, main h1 a, main h2 a')) {
@@ -935,6 +1020,9 @@
       return 'passed';
     }
     S.job = { key: card.key, title, company, start: Date.now(), stats: {}, pages: [] };
+    await expandAbout();
+    S.job.meta = jobMeta(card, d);
+    requestResume(S.job.meta);                              // built in the background while the form is filled
     persist();
     log('job_start', { title, company, match: v.match, native: S.native });
     decide('open', `${title} @ ${company} - AI match "${v.match}", applying`); see('Opening Easy Apply');
@@ -1010,6 +1098,11 @@
     decide(/^applied/.test(result) ? 'apply' : result === 'skipped' ? 'skip' : 'issue', `${/^applied/.test(result) ? 'Applied' : result}: ${j.title} @ ${j.company}${/^applied/.test(result) ? ' (' + Math.round(j.ms / 1000) + 's)' : ''}`);
     if (/^applied/.test(result)) { const today = new Date().toISOString().slice(0, 10); if (S.day.date !== today) S.day = { date: today, count: 0 }; S.day.count++; }
     log('job_end', { title: j.title, company: j.company, result, note, secs: Math.round(j.ms / 1000), stats: s, autoRate: j.autoRate });
+    if (/^applied/.test(result)) {                           // the app saves applied\<job title>\ (job.json + the resume sent)
+      const rs = j.resume || {};
+      emit('job_applied', { ...(j.meta || {}), title: j.title, company: j.company, result, note, user: CFG.user ? CFG.user.id : '',
+        resume: { custom: rs.state === 'uploaded', filename: rs.filename || '', file: rs.file || '', coverage_before: rs.coverage_before, coverage_after: rs.coverage_after, theme: rs.theme, why: rs.why || (rs.state === 'off' ? 'custom resume is off' : '') } });
+    }
     S.job = null; persist();
     return result;
   }
@@ -1044,7 +1137,7 @@
     if (opts.input) CFG.input = opts.input;
     if (opts.autoSubmit !== undefined) CFG.autoSubmit = opts.autoSubmit;
     if (opts.onStuck) CFG.onStuck = opts.onStuck;
-    S.running = true; S.stopFlag = false; S.runId = Date.now(); window.LEA.__running = true; S.runDone = 0; S.runMax = max; S.lastRun = null; S.runTried = new Set(); S.runSkipped = new Set();
+    S.running = true; S.stopFlag = false; S.runId = Date.now(); window.LEA.__running = true; S.runDone = 0; S.runMax = max; S.lastRun = null; S.finished = null; S.runTried = new Set(); S.runSkipped = new Set();
     log('run_start', { version: VERSION, max, input: CFG.input, autoSubmit: CFG.autoSubmit });
     decide('open', `Run started - ${max} jobs`);
     await handshake();
@@ -1090,11 +1183,101 @@
       S.running = false; window.LEA.__running = false; S.phase = 'idle';
       S.lastRun = (S.stopFlag && done < max) ? { opts: { ...opts }, remaining: max - done, at: Date.now() } : null;
       if (S.lastRun) decide('page', `Stopped - ${S.lastRun.remaining} jobs left (Resume to continue)`);
+      else { S.finished = { applied: done, max, at: Date.now() }; decide('page', `Run finished - applied to ${done} of ${max}`); }
       persist();
       log('run_end', { applied: done, resumable: S.lastRun ? S.lastRun.remaining : 0 }); try { tidyLearned(); } catch (e) { } emit('status', window.LEA.status());
       if (S.native) Bridge.send({ op: 'note' }, (() => { const t0 = Date.now(); return () => Date.now() - t0 > 350; })(), 1000);
     }
     return done;
+  }
+
+  // ---------- collect mode: save job descriptions for keyword extraction (no applying) ----------
+  // Plain page clicks only (no real mouse/keyboard). Each job is opened, its "About the job" text is
+  // expanded and read, and sent to the app, which saves keywords/jobs/<jobId>.json once.
+  function aboutBox() {
+    const h = [...document.querySelectorAll('main h2, main h3')].find(x => /^about the job$/i.test(txt(x)) && isVisible(x));
+    if (!h) return null;
+    // the nearest container that holds more than the heading itself (the description, maybe still collapsed)
+    for (let n = h.parentElement, i = 0; n && n !== document.body && i < 6; n = n.parentElement, i++) {
+      if (txt(n).length > txt(h).length + 10) return { heading: h, box: n };
+    }
+    return null;
+  }
+  async function expandAbout() {
+    const a = aboutBox(); if (!a) return false;
+    const more = [...a.box.querySelectorAll('button, [role=button], a')].find(b => { const t = btnText(b) || txt(b); return isVisible(b) && ((t.length < 20 && /(^|[^a-z])(see |show )?more$/i.test(t)) || /show more|see more|expand/i.test(b.getAttribute('aria-label') || '')); });
+    if (more) { more.click(); await sleep(rnd(500, 900)); return true; }
+    return false;
+  }
+  function readAbout() {
+    const a = aboutBox(); if (!a) return null;
+    let t = (a.box.innerText || '').replace(/\r/g, '');
+    const at = t.search(/About the job/i); if (at >= 0) t = t.slice(at + 'About the job'.length);   // only what comes after the heading
+    t = t.split(/\n\s*(About the company|Show less|See less)\s*\n/i)[0];
+    t = t.replace(/\n?\s*(…\s*)?(show|see) (more|less)\s*$/i, '').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+    return { text: t, truncated: !!a.box.querySelector('button[aria-expanded="false"]') || /…\s*$/.test(t) };
+  }
+  function jobMeta(card, d) {
+    const link = [...document.querySelectorAll('main a[href*="/jobs/view/"]')].find(a => d && sameTitle(txt(a), d.title));
+    const m = (link && link.getAttribute('href') || '').match(/\/jobs\/view\/(\d+)/) || location.search.match(/currentJobId=(\d+)/);
+    // the detail pane = the title's ancestor that also holds "About the job"; read its small text pieces above the description
+    let pane = null;
+    for (let n = link || detailJobEl(), i = 0; n && i < 14; n = n.parentElement, i++) if (/About the job/i.test(n.innerText || '')) { pane = n; break; }
+    const box = aboutBox() && aboutBox().box;
+    const pieces = pane ? [...pane.querySelectorAll('span, a, p, li, button, div')].filter(e => (!box || !box.contains(e)) && e.children.length <= 3 && isVisible(e)).map(txt).filter(x => x && x.length < 220) : [];
+    const line = pieces.find(x => /·/.test(x) && /(ago|applicant|clicked|reposted|people)/i.test(x)) || '';
+    const parts = line.split('·').map(x => x.trim()).filter(Boolean);
+    const exact = rx => (pieces.map(x => x.match(rx)).find(Boolean) || [])[1] || '';
+    const tt = (d && d.title) || card.title || '', co = (d && d.company) || card.company || '';
+    let loc = parts.find(x => !/ago|applicant|clicked|reposted|people|promoted|reviewing/i.test(x)) || exact(/^([A-Z][\w .'-]+(?:, [A-Z][\w .'-]+){1,2}|India|Remote)$/) || '';
+    for (const pre of [co, tt]) if (pre && loc.toLowerCase().startsWith(pre.toLowerCase())) loc = loc.slice(pre.length).replace(/^[\s·|-]+/, '');
+    const work = exact(/^(On-site|Remote|Hybrid)$/i), type = exact(/^(Full-time|Part-time|Contract|Internship|Temporary)$/i);
+    return {
+      job_id: m ? m[1] : '', url: m ? 'https://www.linkedin.com/jobs/view/' + m[1] + '/' : location.href.split('?')[0],
+      title: (d && d.title) || card.title, company: (d && d.company) || card.company,
+      location: loc, posted: (parts.find(x => /ago|reposted/i.test(x)) || ''), applicants: (parts.find(x => /applicant|clicked|people/i.test(x)) || ''),
+      workplace: work, employment_type: type, easy_apply: !!easyBtn(), applied: !!(d && d.applied),
+    };
+  }
+  async function collect(opts = {}) {
+    if (S.running) return 'busy - stop the run first';
+    if (!(await waitForJobList(4000))) return 'Open a LinkedIn job search list first';
+    const max = Math.max(1, +opts.max || 25), onlyMatching = opts.all !== true, skip = new Set(opts.skip || []);
+    const nativeWas = S.native; S.native = false;                         // plain page clicks only
+    S.running = true; S.collecting = true; S.stopFlag = false; S.runId = Date.now(); window.LEA.__running = true;
+    S.runTried = new Set(); S.runDone = 0; S.runMax = max;
+    let saved = 0, emptyPages = 0;
+    log('collect_start', { max, onlyMatching }); decide('open', `Collecting ${max} job descriptions (no applying)`);
+    try {
+      while (!S.stopFlag && saved < max) {
+        let card = nextCard();
+        for (let k = 0; k < 6 && !card; k++) { if (!(await loadMoreCards())) break; card = nextCard(); }
+        if (!card) { if (++emptyPages > 3 || !(await nextListPage())) { log('no_more_jobs'); break; } continue; }
+        emptyPages = 0; S.runTried.add(card.key);
+        if (onlyMatching && (!RX_INC.test(card.title))) { log('collect_skip', { title: card.title, why: 'title not in your filter' }); continue; }
+        see('Reading: ' + card.title);
+        card.el.scrollIntoView({ block: 'center' }); await sleep(rnd(250, 500));
+        card.el.click();
+        const d = await waitDetail(card);
+        await expandAbout();
+        const about = readAbout();
+        const meta = jobMeta(card, d);
+        if (!about || about.text.length < 80) { log('collect_skip', { title: meta.title, why: 'no description found' }); decide('skip', `${meta.title} @ ${meta.company} - no description found`); continue; }
+        if (!meta.job_id) { log('collect_skip', { title: meta.title, why: 'no job id' }); continue; }
+        if (skip.has(meta.job_id)) { log('collect_skip', { title: meta.title, why: 'already saved' }); decide('skip', `${meta.title} @ ${meta.company} - already saved`); continue; }
+        skip.add(meta.job_id);
+        emit('job_capture', { ...meta, captured_at: new Date().toISOString(), user: CFG.user ? CFG.user.id : '', search: CFG.search ? CFG.search.keywords : '', about: { text: about.text, chars: about.text.length, truncated: about.truncated } });
+        saved++; S.runDone = saved;
+        log('collect_saved', { title: meta.title, company: meta.company, id: meta.job_id, chars: about.text.length, truncated: about.truncated });
+        decide('apply', `Saved ${meta.title} @ ${meta.company} (${about.text.length} chars)`);
+        await sleep(rnd(500, 1100));
+      }
+    } catch (e) { log('crash', { msg: String(e && e.message || e), stack: String(e && e.stack || '').slice(0, 400) }); }
+    finally {
+      S.running = false; S.collecting = false; window.LEA.__running = false; S.native = nativeWas; S.phase = 'idle';
+      log('collect_end', { saved }); decide('page', `Collected ${saved} job descriptions`); persist(); emit('status', window.LEA.status());
+    }
+    return saved;
   }
 
   // ---------- settings / knowledge overrides from the control panel ----------
@@ -1163,12 +1346,21 @@
     tidy: () => tidyLearned(),
     tidyBank: bank => tidyMap(bank || CFG.bank, true),
     openSearch: () => { location.href = searchUrl(); return true; },
+    collect: o => { if (S.running) return 'busy - stop the run first'; collect(o || {}); return 'collecting'; },
+    readAbout: () => ({ about: readAbout(), meta: jobMeta({ title: '', company: '' }, detailJob()) }),
     searchUrl: () => searchUrl(),
+    resumeReady: a => {
+      if (!a || !a.job_id) return 'no job id';
+      RESUMES[a.job_id] = { ...a, at: Date.now() };
+      for (const k of Object.keys(RESUMES)) if (Date.now() - RESUMES[k].at > 15 * 60 * 1000) delete RESUMES[k];
+      log('resume_ready', { job: a.job_id, ok: !!a.ok, error: a.error, cov: a.coverage_after, kb: a.b64 ? Math.round(a.b64.length * 3 / 4096) : 0 });
+      return 'ok';
+    },
     effective: () => ({ facts: CFG.facts, bank: CFG.bank, concepts: CFG.concepts, filters: CFG.filters, timing: CFG.timing, settings: pickSettings() }),
     base: () => BASE,
     testQuestion: q => { const f = { q, type: 'text', options: [] }; const r = resolve(f); return r ? { ...r, value: expand(r.a, f) } : { similar: similar(q) }; },
   };
-  const pickSettings = () => ({ helper: CFG.helper || 'claude', search: CFG.search, maxJobsPerRun: CFG.maxJobsPerRun, dailyCap: CFG.dailyCap, autoSubmit: CFG.autoSubmit, input: CFG.input, onStuck: CFG.onStuck || 'wait', fillOptional: CFG.fillOptional, desktopAlert: CFG.desktopAlert !== false, pasteOver: CFG.pasteOver });
+  const pickSettings = () => ({ helper: CFG.helper || 'claude', search: CFG.search, maxJobsPerRun: CFG.maxJobsPerRun, dailyCap: CFG.dailyCap, autoSubmit: CFG.autoSubmit, input: CFG.input, onStuck: CFG.onStuck || 'wait', fillOptional: CFG.fillOptional, desktopAlert: CFG.desktopAlert !== false, pasteOver: CFG.pasteOver, tailorResume: CFG.tailorResume !== false });
   document.addEventListener(CHAN + ':ext', async ev => {
     let m; try { m = JSON.parse(ev.detail); } catch (e) { return; }
     let data, error;
@@ -1203,7 +1395,7 @@
     },
     exportLearned() { return JSON.stringify(S.learned); },
     reset(what = 'log') { if (what === 'all') { S.log = []; S.jobs = []; S.seen = {}; S.queue = []; } else S.log = []; persist(); return 'reset ' + what; },
-    _debug: { detect, questions, resolve, fitOption, listCards, nextCard, handshake },
+    _debug: { detect, questions, resolve, fitOption, listCards, nextCard, handshake, chooseResume, requestResume, resumeFileInput },
   };
   // the control panel shows this status; send it whenever it changes
   let lastStatusJson = '';

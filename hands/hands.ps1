@@ -556,6 +556,8 @@ function Update-Island($st, $help) {
         $mode = 3; $t1 = 'Stopping'; $t2 = 'Finishing the current step, then the run ends'
     } elseif (-not $st.r -and $st.rs -gt 0) {
         $mode = 3; $t1 = "Stopped - $($st.rs) jobs left"; $t2 = 'Resume: Ctrl+Alt+R   -   Exit the hands: Ctrl+Alt+Q'
+    } elseif (-not $st.r -and $st.fz) {
+        $mode = 0; $t1 = "Finished - applied to $($st.fz) jobs"; $t2 = 'Start another run from the control panel   -   Exit the hands: Ctrl+Alt+Q'
     } elseif (-not $st.r) {
         $mode = 0; $t1 = 'Idle'; $t2 = 'Start a run from the control panel   -   drag to move, double-click to reset, Ctrl+Alt+I to show again'
     }
@@ -669,7 +671,7 @@ $script:Root = Split-Path $PSScriptRoot -Parent
 $script:ProfDir = Join-Path $script:Root 'extension\profiles'
 New-Item -ItemType Directory -Force $script:ProfDir | Out-Null
 $Shared = [hashtable]::Synchronized(@{})
-$Shared.root = $script:Root; $Shared.version = '0.6.0'
+$Shared.root = $script:Root; $Shared.version = '0.7.0'
 $Shared.key = [guid]::NewGuid().ToString('N') + [guid]::NewGuid().ToString('N')
 $Shared.cmds = [System.Collections.ArrayList]::Synchronized((New-Object System.Collections.ArrayList))
 $Shared.events = [System.Collections.ArrayList]::Synchronized((New-Object System.Collections.ArrayList))

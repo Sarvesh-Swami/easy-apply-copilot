@@ -184,14 +184,14 @@ function fillSettings() {
   $('setMax').value = c.maxJobsPerRun; $('setCap').value = c.dailyCap; $('setStuck').value = c.onStuck || 'wait';
   $('setHelpMin').value = (c.timing.helpTimeout || 0) / 60000; $('setGapMin').value = c.timing.betweenJobs[0] / 1000; $('setGapMax').value = c.timing.betweenJobs[1] / 1000;
   $('setInput').value = c.input || 'real'; $('setSubmit').value = String(c.autoSubmit !== false); $('setPaste').value = c.pasteOver || 90; $('setTries').value = c.maxTries || 2;
-  $('setHelper').value = c.helper || 'claude'; $('setOptional').checked = c.fillOptional !== false; $('setDesktop').checked = c.desktopAlert !== false;
+  $('setHelper').value = c.helper || 'claude'; $('setOptional').checked = c.fillOptional !== false; $('setDesktop').checked = c.desktopAlert !== false; $('setTailor').checked = c.tailorResume !== false;
   $('setInclude').value = c.filters.include; $('setExclude').value = c.filters.exclude;
   const sc = c.search || {}; $('srchKw').value = sc.keywords || ''; $('srchLoc').value = sc.location || ''; $('srchSort').value = sc.sort || 'DD'; $('srchPosted').value = sc.posted || ''; $('srchWork').value = sc.workplace || '';
 }
 $('btnSaveSettings').onclick = async () => {
   try { new RegExp($('setInclude').value, 'i'); new RegExp($('setExclude').value, 'i'); } catch (e) { return toast('Title pattern is not a valid regex: ' + e.message, 4000); }
   const gmin = +$('setGapMin').value * 1000, gmax = Math.max(gmin, +$('setGapMax').value * 1000);
-  const settings = { helper: $('setHelper').value, search: { keywords: $('srchKw').value.trim() || 'AI Engineer', location: $('srchLoc').value.trim(), sort: $('srchSort').value, posted: $('srchPosted').value, workplace: $('srchWork').value }, maxJobsPerRun: +$('setMax').value, dailyCap: +$('setCap').value, onStuck: $('setStuck').value, input: $('setInput').value, autoSubmit: $('setSubmit').value === 'true', pasteOver: +$('setPaste').value, maxTries: +$('setTries').value || 2, fillOptional: $('setOptional').checked, desktopAlert: $('setDesktop').checked };
+  const settings = { helper: $('setHelper').value, search: { keywords: $('srchKw').value.trim() || 'AI Engineer', location: $('srchLoc').value.trim(), sort: $('srchSort').value, posted: $('srchPosted').value, workplace: $('srchWork').value }, maxJobsPerRun: +$('setMax').value, dailyCap: +$('setCap').value, onStuck: $('setStuck').value, input: $('setInput').value, autoSubmit: $('setSubmit').value === 'true', pasteOver: +$('setPaste').value, maxTries: +$('setTries').value || 2, fillOptional: $('setOptional').checked, desktopAlert: $('setDesktop').checked, tailorResume: $('setTailor').checked };
   const timing = { helpTimeout: Math.round(+$('setHelpMin').value * 60000), betweenJobs: [gmin, gmax] };
   if (await saveSection('settings', settings, true) && await saveSection('timing', timing, true)) await saveSection('filters', { include: $('setInclude').value, exclude: $('setExclude').value });
   fillSettings(); fillRun();

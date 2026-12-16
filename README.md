@@ -1,4 +1,4 @@
-# Easy Apply Copilot (v0.6.0)
+# Easy Apply Copilot (v0.7.0)
 
 Applies to LinkedIn **Easy Apply** jobs from the search list that is open in your Chrome tab,
 answering questions from your answer bank. Clicks and typing go through your **real mouse and
@@ -16,6 +16,9 @@ extension/      the "brain" - runs inside the LinkedIn tab (Chrome extension, or
   manifest.json   load this folder as an unpacked extension
 hands/hands.ps1 the app: "hands" - moves your real mouse / types with your real keyboard
 kb/             build_config.py (generic rules), tests, update_question_bank.md (answers to process)
+keywords/       saves job descriptions and finds their keywords (dictionary + optional JobBERT models)
+resume/         custom resume per job: setup.bat, tailor/ (the service), users/<id>/ (your resume, never committed)
+applied/        one folder per job applied to: job.json + the resume that was sent (never committed)
 logs/           hands.log (from hands.ps1)
 start.bat (the one file to run) / start-hands-dryrun.bat
 ```
@@ -101,19 +104,24 @@ top-left corner.
 Each person has their own profile: contact details, salary, links, written answers, answer rules
 (for example "answer Yes to experience questions") and job search. Manage them on the **Users** page.
 
-- New users get a 7-step wizard. Every field has a **Same as <user>** box; general answers (answer rules,
+- New users get an 8-step wizard. Every field has a **Same as <user>** box; general answers (answer rules,
   search settings) start ticked, so only personal details need typing.
 - **Apply as this user** picks who runs apply as. Sign Chrome in to that person's LinkedIn account and
   reload the LinkedIn tab.
 - Profiles live in `extension/profiles/` and are **never committed**. History (applied jobs, today's count)
   is kept per user.
-- **Resume:** the copilot always picks the first resume in LinkedIn's list (your newest upload).
+- **Resume:** with **Custom resume for every job** on (wizard step 8, or Settings) and your resume uploaded
+  there as a `.tex` file, every application gets a copy tailored to the job (`<Name>_Resume_<Company>.pdf`).
+  Otherwise, or if the build fails, the copilot sends your usual resume (the newest one in LinkedIn's list
+  that is not a tailored copy). See [resume/README.md](resume/README.md).
 
 ### Setting it up on another PC
 
 1. `git clone` the repo, then load the `extension` folder in `chrome://extensions` (Developer mode -> Load unpacked).
-2. Double-click `start.bat`. The panel opens on **Users** - add yourself.
-3. Open a LinkedIn jobs tab and press **Start run**.
+2. Optional, for a custom resume per job: run `resume\setup.bat` once (Python env + MiKTeX + a test build).
+3. Double-click `start.bat`. The panel opens on **Users** - add yourself; on the **Resume** step upload your
+   resume `.tex` and choose "Custom resume for every job".
+4. Open a LinkedIn jobs tab and press **Start run**.
 
 ## Stop, resume, exit (v0.4.0)
 

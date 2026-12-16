@@ -17,7 +17,9 @@
     ['Written answers', 'Reused for summary, cover letter, project and skills questions.'],
     ['Answer rules', 'How to answer the questions that come up again and again. "Ask me" means the run stops and asks you.'],
     ['Job search', 'Which jobs to look for and how runs behave.'],
+    ['Resume', 'Optional: upload your resume as a LaTeX (.tex) file and the app builds a copy tailored to each job before it applies.'],
   ];
+  const RESUME_STEP = 7;
   // [step, key, label, kind, options, generic (Same-as box starts ticked), hint, required]
   const Q = [
     [0, 'facts.first_name', 'First name', 'text', null, 0, '', 1],
@@ -76,6 +78,7 @@
     [6, 'settings.maxJobsPerRun', 'Jobs per run', 'number', null, 1],
     [6, 'settings.dailyCap', 'Most applications per day', 'number', null, 1],
     [6, 'settings.helper', 'When a question is new', 'choice', [['Ask Claude (copy a message for Claude)', 'claude'], ['I answer it myself in this control panel', 'me']], 1],
+    [7, 'settings.tailorResume', 'Custom resume for every job', 'choice', [['Yes - build one per job from my .tex resume', 'true'], ['No - always send my usual LinkedIn resume', 'false']], 0, 'Needs your .tex below. Without it the usual resume is sent.'],
   ].map(([step, key, label, kind = 'text', opts = null, generic = 0, hint = '', req = 0]) => ({ step, key, label, kind, opts, generic: !!generic, hint, req: !!req }));
   const DEFAULTS = {
     'facts.address.country': 'India', 'facts.employed': 'Yes', 'facts.bachelors': 'Yes', 'facts.masters': 'No', 'facts.publications': 'No',
@@ -85,7 +88,7 @@
     'facts.policy.background': 'Yes', 'facts.policy.awkward': 'No', 'facts.policy.diversity': '@DECLINE', 'facts.policy.hear': 'LinkedIn',
     'settings.search.location': 'India', 'settings.search.posted': '', 'settings.search.workplace': '',
     'filters.exclude': 'manager, director, head of, principal, architect, vp, vice president, intern, internship, lead\\b, chief',
-    'settings.maxJobsPerRun': '20', 'settings.dailyCap': '40', 'settings.helper': 'claude',
+    'settings.maxJobsPerRun': '20', 'settings.dailyCap': '40', 'settings.helper': 'claude', 'settings.tailorResume': 'true',
   };
   // title filters are stored as \b(a|b|c)\b and shown as "a, b, c"
   const wordsFromRegex = rx => { const m = /^\\b\((.*)\)\\b$/.exec(String(rx || '')); return m ? m[1].split('|').join(', ') : String(rx || ''); };
@@ -145,6 +148,27 @@
     $('wizSteps').querySelectorAll('button').forEach(b => b.onclick = () => { collect(); W.step = +b.dataset.i; render(); });
     $('wiz').classList.remove('hidden');
     render();
+    APP.api('/api/resume/status?user=' + encodeURIComponent(editing ? editing.id : '')).then(r => { if (W && W.editing === editing) { W.rs = r; if (W.step === RESUME_STEP) { collect(); render(); } } });
+  }
+  function resumeBlock() {
+    const r = W.rs || {}, m = r.marks;
+    const line = (ok, text) => `<li class="${ok ? 'ok' : 'no'}">${ok ? '&#10003;' : '&#10007;'} ${text}</li>`;
+    let now;
+    if (W.tex) now = `New file picked: <b>${esc(W.texName)}</b> - it is read when you click Save user.`;
+    else if (r.has_base && m && m.ok) now = `Saved resume: ${(m.skills_rows || []).length} skill rows (${esc((m.skills_rows || []).map(x => x.label).join(', '))}), ${m.bullets || 0} bullets${m.summary ? ', summary' : ''}.` + (r.has_library ? ' Has a wording library.' : '');
+    else if (r.has_base) now = 'A resume is saved for this user.';
+    else now = 'No resume uploaded yet.';
+    const warn = !W.tex && m && m.warnings && m.warnings.length ? `<ul class="rs-warn">${m.warnings.map(w => `<li>${esc(w)}</li>`).join('')}</ul>` : '';
+    return `<div class="wiz-resume">
+      <label class="l" for="wizTex">Your resume (.tex)</label>
+      <input type="file" id="wizTex" accept=".tex">
+      <div class="rs-now">${now}</div>${warn}
+      <div class="hint">Works with Jake's resume template and similar ones: a <i>Skills</i> section with rows like <code>\\textbf{Languages:} Python, SQL</code> and bullets written with <code>\\resumeItem{...}</code>. In Overleaf, open your main .tex file and use its download button. Only the skills (and the summary and bullets, if you add a wording library) change; everything else stays as you wrote it.</div>
+      <ul class="rs-check">
+        ${line(r.python, r.python ? 'Python environment ready' : 'Python environment missing - run <b>resume\\setup.bat</b>')}
+        ${line(!!r.pdflatex, r.pdflatex ? 'LaTeX (pdflatex) found' : 'LaTeX not installed - run <b>resume\\setup.bat</b> (installs MiKTeX)')}
+      </ul>
+    </div>`;
   }
   function close() { $('wiz').classList.add('hidden'); W = null; }
   function valueFor(q) { return W.same[q.key] && W.src ? fieldValue(W.src, q) : W.vals[q.key]; }
@@ -169,12 +193,24 @@
         ${control(q, valueFor(q), same)}
         ${W.src ? `<label class="same"><input type="checkbox" class="sameBox"${same ? ' checked' : ''}> Same as ${esc(srcName)}</label>` : '<span></span>'}
         ${q.hint ? `<div class="hint">${esc(q.hint)}</div>` : ''}</div>`;
-    }).join('') + (W.step === STEPS.length - 1 && W.src ? `<label class="wiz-copy"><input type="checkbox" id="wizCopyBank"${W.copyBank ? ' checked' : ''}> Also copy ${esc(srcName)}'s general saved answers (Yes/No answers and ones that point to profile fields - never their personal text).</label>` : '');
+    }).join('') + (W.step === RESUME_STEP ? resumeBlock() : '') + (W.step === STEPS.length - 1 && W.src ? `<label class="wiz-copy"><input type="checkbox" id="wizCopyBank"${W.copyBank ? ' checked' : ''}> Also copy ${esc(srcName)}'s general saved answers (Yes/No answers and ones that point to profile fields - never their personal text).</label>` : '');
     $('wizBody').querySelectorAll('.wq').forEach(el => {
       const q = Q.find(x => x.key === el.dataset.k), box = el.querySelector('.sameBox');
       if (box) box.onchange = () => { collect(); W.same[q.key] = box.checked; render(); };
     });
     const cb = $('wizCopyBank'); if (cb) cb.onchange = () => { W.copyBank = cb.checked; };
+    const rf = $('wizTex');
+    if (rf) rf.onchange = () => {
+      const f = rf.files && rf.files[0]; if (!f) return;
+      if (!/\.tex$/i.test(f.name)) { toast('Pick the .tex file of your resume (not the PDF)', 4500); rf.value = ''; return; }
+      const fr = new FileReader();
+      fr.onload = () => {
+        const t = String(fr.result || '');
+        if (!/\\begin\{document\}/.test(t)) { toast('That file has no \\begin{document} - pick the main .tex of your resume', 5000); return; }
+        W.tex = t; W.texName = f.name; collect(); render();
+      };
+      fr.readAsText(f);
+    };
     $('wizBack').disabled = W.step === 0;
     $('wizNext').classList.toggle('hidden', W.step === STEPS.length - 1);
     $('wizSave').classList.toggle('hidden', !(W.step === STEPS.length - 1 || W.editing));
@@ -205,6 +241,7 @@
       if (q.key.startsWith('filters.')) { v = regexFromWords(v); if (!v && q.key === 'filters.include') { if (p.filters) delete p.filters.include; continue; } }
       else if (q.kind === 'date') { const [y, m, d] = v ? v.split('-').map(Number) : [0, 0, 0]; v = { y, m, d }; }
       else if (q.key === 'settings.maxJobsPerRun' || q.key === 'settings.dailyCap') v = parseInt(v || '20', 10);
+      else if (q.key === 'settings.tailorResume') v = v !== 'false';
       set(p, q.key, v);
     }
     if (!get(p, 'facts.expected_monthly') && get(p, 'facts.expected_ctc')) set(p, 'facts.expected_monthly', String(Math.round(+get(p, 'facts.expected_ctc') / 12)));
@@ -215,7 +252,16 @@
     }
     const r = await APP.api('/api/users/save', { id: W.editing ? W.editing.id : null, profile: p });
     if (!r || r.error) return toast('Not saved: ' + ((r && r.error) || 'no answer'), 5000);
-    const wasNew = !W.editing, name = p.facts.name; close();
+    const wasNew = !W.editing, name = p.facts.name, tex = W.tex; close();
+    if (tex) {
+      toast('Reading your resume and test-building it (up to a minute)...', 60000);
+      const x = await APP.api('/api/resume/base', { id: r.id, tex });
+      if (!x || x.error || !x.ok) alert('The user was saved, but the resume could not be used:\n\n' + ((x && x.error) || 'no answer from the app') + '\n\nFix the .tex and upload it again with Edit > Resume.');
+      else {
+        const msg = `Resume saved: ${(x.skills_rows || []).length} skill rows, ${x.bullets || 0} bullets${x.summary ? ', summary' : ''}.`;
+        if (x.warnings && x.warnings.length) alert(msg + '\n\nNotes:\n- ' + x.warnings.join('\n- ')); else toast(msg, 5000);
+      }
+    }
     await afterChange();
     if (wasNew && active !== r.id && confirm(`${name} was added. Apply as ${name} now?`)) { await APP.api('/api/users/activate', { id: r.id }); await afterChange(); }
     toast(wasNew ? name + ' added' : 'Saved');

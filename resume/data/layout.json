@@ -1,0 +1,416 @@
+{
+ "note": "Shared rules for every user. Each user's own skill rows come from their resume (resume/users/<id>/base.tex); their overrides go in resume/users/<id>/layout.json.",
+ "max_skill_lines": 7,
+ "max_lines_per_row": 3,
+ "chars_per_line": 118,
+ "weights": {
+  "required": 3,
+  "responsibility": 2,
+  "preferred": 1.5,
+  "mentioned": 1
+ },
+ "themes": {
+  "ml": {
+   "label": "ML & Vision",
+   "label_no_vision": "Machine Learning",
+   "label_nlp": "ML & NLP",
+   "vision": [
+    "Computer Vision",
+    "CNN",
+    "YOLO",
+    "OpenCV",
+    "Object Detection",
+    "Image Classification",
+    "Video Analytics",
+    "BoxMOT",
+    "OCR"
+   ],
+   "members": [
+    "PyTorch",
+    "TensorFlow",
+    "Keras",
+    "JAX",
+    "scikit-learn",
+    "XGBoost",
+    "LightGBM",
+    "CatBoost",
+    "Hugging Face",
+    "Transformers",
+    "NLP",
+    "Deep Learning",
+    "Neural Networks",
+    "Computer Vision",
+    "CNN",
+    "RNN",
+    "LSTM",
+    "BERT",
+    "YOLO",
+    "BoxMOT",
+    "OpenCV",
+    "Object Detection",
+    "Image Classification",
+    "OCR",
+    "Video Analytics",
+    "Multimodal AI",
+    "Classification",
+    "Regression",
+    "Clustering",
+    "Recommendation Systems",
+    "Time Series Forecasting",
+    "Anomaly Detection",
+    "Feature Engineering",
+    "Predictive Modeling",
+    "Predictive Analytics",
+    "Model Training",
+    "Supervised Learning",
+    "Unsupervised Learning",
+    "Hyperparameter Tuning",
+    "Reinforcement Learning",
+    "Statistics",
+    "Probability",
+    "Linear Algebra",
+    "Data Annotation",
+    "Synthetic Data",
+    "Named Entity Recognition",
+    "Text Classification",
+    "Information Extraction",
+    "Tokenization",
+    "Information Retrieval",
+    "spaCy",
+    "NLTK",
+    "SciPy",
+    "Matplotlib",
+    "Seaborn",
+    "Plotly",
+    "Explainable AI",
+    "Model Distillation",
+    "Quantization",
+    "Fraud Detection",
+    "Machine Learning"
+   ],
+   "label_none": "Machine Learning"
+  },
+  "voice": {
+   "label": "Voice AI",
+   "members": [
+    "Voice AI",
+    "Speech Recognition",
+    "Text-to-Speech",
+    "Whisper",
+    "Deepgram",
+    "AssemblyAI",
+    "ElevenLabs",
+    "Cartesia",
+    "LiveKit",
+    "Pipecat",
+    "Vapi",
+    "Retell AI",
+    "Twilio",
+    "SIP",
+    "WebRTC",
+    "IVR",
+    "CCaaS",
+    "Telephony",
+    "Avaya",
+    "Ubona",
+    "Speaker Diarization",
+    "Voice Activity Detection"
+   ]
+  },
+  "frontend": {
+   "label": "Frontend & Tools",
+   "members": [
+    "React",
+    "Next.js",
+    "Angular",
+    "Vue.js",
+    "React Native",
+    "HTML",
+    "CSS",
+    "Three.js",
+    "Vercel",
+    "Git",
+    "GitHub",
+    "GitLab",
+    "GitHub Copilot",
+    "Cursor",
+    "Claude Code",
+    "Codex",
+    "OpenAI Codex",
+    "Replit",
+    "Figma"
+   ]
+  },
+  "llmops": {
+   "label": "LLMOps & Safety",
+   "members": [
+    "Langfuse",
+    "LangSmith",
+    "Braintrust",
+    "HumanLoop",
+    "MLflow",
+    "Weights & Biases",
+    "Ragas",
+    "DeepEval",
+    "Promptfoo",
+    "Experiment Tracking",
+    "Model Monitoring",
+    "OpenTelemetry",
+    "Datadog",
+    "Honeycomb",
+    "Splunk",
+    "Grafana",
+    "Prometheus",
+    "ELK Stack",
+    "PII Protection",
+    "Prompt Injection Defense",
+    "Responsible AI",
+    "AI Governance",
+    "Hallucination Mitigation",
+    "Bias Mitigation"
+   ]
+  },
+  "data": {
+   "label": "Data Engineering",
+   "members": [
+    "Apache Spark",
+    "PySpark",
+    "Databricks",
+    "ETL",
+    "Data Modeling",
+    "Medallion Architecture",
+    "Data Pipelines",
+    "Data Engineering",
+    "Apache Kafka",
+    "Apache Airflow",
+    "dbt",
+    "Snowflake",
+    "BigQuery",
+    "Data Warehousing",
+    "AWS Glue",
+    "Apache Beam",
+    "Hadoop",
+    "Big Data",
+    "Pandas",
+    "NumPy",
+    "Data Preprocessing",
+    "Exploratory Data Analysis",
+    "Data Analysis"
+   ]
+  },
+  "security": {
+   "label": "Security & Infrastructure",
+   "members": [
+    "Cryptography",
+    "Encryption",
+    "PKI",
+    "TLS",
+    "Key Management",
+    "Confidential Computing",
+    "Zero Trust",
+    "SSO",
+    "OpenID Connect",
+    "Microsoft Entra ID",
+    "Okta",
+    "WorkOS",
+    "SAST",
+    "DAST",
+    "Secrets Management",
+    "Application Security",
+    "Cybersecurity",
+    "Linux",
+    "OpenShift",
+    "Slurm"
+   ],
+   "extras": [
+    "RBAC",
+    "OAuth",
+    "JWT",
+    "Kubernetes"
+   ]
+  }
+ },
+ "route": {
+  "language": "lang",
+  "ai": "genai",
+  "ml_framework": "genai",
+  "vector_db": "data",
+  "backend_web": "backend",
+  "cloud_devops": "backend",
+  "practice": "backend",
+  "security": "backend",
+  "integration": "backend",
+  "mobile": "backend",
+  "data": "data"
+ },
+ "route_skill": {
+  "AWS": "data",
+  "Azure": "data",
+  "GCP": "data",
+  "Pandas": "data",
+  "NumPy": "data",
+  "PyTorch": "genai",
+  "TensorFlow": "genai",
+  "Hugging Face": "genai",
+  "MLOps": "backend",
+  "LLMOps": "backend",
+  "Model Deployment": "backend",
+  "Model Serving": "backend",
+  "Model Monitoring": "backend",
+  "Model Versioning": "backend",
+  "Observability": "backend",
+  "Experiment Tracking": "backend",
+  "Containerization": "backend"
+ },
+ "display": {
+  "LLM": "LLMs",
+  "REST API": "REST",
+  "OAuth": "OAuth2",
+  "CNN": "CNNs",
+  "Recommendation Systems": "Recommender Systems",
+  "ETL": "ETL Pipelines",
+  "Data Structures and Algorithms": "Data Structures & Algorithms",
+  "OpenAI API": "OpenAI & Azure OpenAI APIs",
+  "Meta WhatsApp Business": "Meta WhatsApp Business",
+  "Speech Recognition": "Speech-to-Text"
+ },
+ "same": {
+  "Azure OpenAI": "OpenAI API",
+  "TTS": "Text-to-Speech",
+  "Speech Synthesis": "Text-to-Speech",
+  "ASR": "Speech Recognition",
+  "Vector Database": "Vector Databases"
+ },
+ "groups": [
+  {
+   "show": "Vector Databases",
+   "head": "Vector Databases",
+   "members": [
+    "Pinecone",
+    "Weaviate",
+    "Milvus",
+    "Qdrant",
+    "ChromaDB",
+    "FAISS",
+    "pgvector"
+   ],
+   "min_members": 2
+  },
+  {
+   "show": "Speech-to-Text",
+   "head": "Speech Recognition",
+   "members": [
+    "Whisper",
+    "Deepgram",
+    "AssemblyAI"
+   ]
+  },
+  {
+   "show": "Text-to-Speech",
+   "head": "Text-to-Speech",
+   "members": [
+    "ElevenLabs",
+    "Cartesia"
+   ]
+  },
+  {
+   "show": "Gemini",
+   "head": "Gemini",
+   "members": [
+    "Vertex AI"
+   ]
+  },
+  {
+   "show": "Fine-tuning",
+   "head": "Fine-tuning",
+   "members": [
+    "LoRA",
+    "Supervised Fine-tuning",
+    "DPO",
+    "PEFT",
+    "RLHF"
+   ]
+  }
+ ],
+ "skip_generic": [
+  "Artificial Intelligence",
+  "Machine Learning",
+  "Software Engineering",
+  "Cloud Computing",
+  "Generative AI"
+ ],
+ "short_display": {
+  "Event-driven Architecture": "Event-driven",
+  "Speech Recognition": "STT",
+  "Prompt Injection Defense": "Prompt Injection",
+  "Data Structures and Algorithms": "DSA",
+  "Full-stack Development": "Full-stack",
+  "Supervised Fine-tuning": "SFT",
+  "Text-to-Speech": "TTS",
+  "Exploratory Data Analysis": "EDA"
+ },
+ "min_free_pt": 8,
+ "bullet_ignore": [
+  "Python"
+ ],
+ "unwanted_penalty": 0.5,
+ "implies": {
+  ".NET": "C#",
+  "ASP.NET Core": "C#"
+ },
+ "spill_order": {
+  "language": [
+   "lang"
+  ],
+  "ai": [
+   "genai"
+  ],
+  "ml_framework": [
+   "genai"
+  ],
+  "vector_db": [
+   "data",
+   "genai"
+  ],
+  "data": [
+   "data",
+   "backend"
+  ],
+  "default": [
+   "backend"
+  ]
+ },
+ "theme_min_skills": 3,
+ "theme_min_weight": 6,
+ "ml_portable": [
+  "PyTorch",
+  "TensorFlow",
+  "NLP",
+  "Hugging Face",
+  "Transformers",
+  "Deep Learning",
+  "scikit-learn"
+ ],
+ "overlaps": [
+  [
+   "AI Agents",
+   "Agentic AI"
+  ],
+  [
+   "Chatbots",
+   "Conversational AI"
+  ],
+  [
+   "Vector Databases",
+   "Pinecone"
+  ]
+ ],
+ "rescue_min_items": 5,
+ "rescue_max_items": 6,
+ "density_note": "Each row keeps about the size of your original row: job skills take the place of the least needed original items; they are only added on top when nothing is left to swap.",
+ "aliases": {},
+ "related": {},
+ "related_note": "Skills the service may ADD to fill empty space even when the job does not ask for them. Empty by default: put your own list in resume/users/<id>/layout.json (keys lang, genai, backend, data, theme:<name>).",
+ "core": [],
+ "core_note": "Skills that always stay on the resume. Empty here = the first two items of your Languages row; set your own in resume/users/<id>/layout.json."
+}
