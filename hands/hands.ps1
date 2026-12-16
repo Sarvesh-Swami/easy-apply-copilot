@@ -589,38 +589,16 @@ $script:qbFile = Join-Path (Split-Path $PSScriptRoot -Parent) 'kb\update_questio
 $script:qbHeader = @'
 # update_question_bank.md
 
-## Purpose (instructions for Claude - keep this section, never delete it)
+## Purpose (keep this section, never delete it)
 
 This file collects every application question that the script could not answer by itself and that a
 person answered during a run (you in the control panel / hands popup, or Claude). The hands append one
 line per answer under **Entries** below.
 
-When asked to process this file, Claude must:
-
-1. Read every entry below. Each line is JSON:
-   `{"t", "by", "q", "type", "options", "answer", "mapped", "job", "company", "user"}`
-   - `user` is the profile id (`extension/profiles/<user>.json`) of the person who was applying.
-   - `mapped: true` means the answer is already a link (`@Q:` / `@R:` / `@F:`) to existing knowledge.
-2. For each question decide the best way to store it, in this order of preference:
-   - **Already covered** by a generic rule in `kb/build_config.py` (CONCEPTS) or by an answer in that
-     user's profile `bank` with the same meaning -> no new entry; widen the rule's regex if the wording
-     wasn't matched.
-   - **Same meaning as an existing answer** but different wording -> map it: widen the rule, or add a
-     bank entry that links (`@Q:<existing question>` or `@R:<rule id>`), never a duplicate value.
-   - **A profile fact or answer rule** (salary, notice, years, contact, address, links, `policy.*`)
-     -> answer `@F:<fact>` so it works for every user.
-   - **Truly new and the same for everyone** -> a generic rule in `kb/build_config.py` that answers
-     with `@F:...` (add a `policy` default there and a question in `onboarding/onboard.ps1` if needed).
-   - **Personal to that user** -> an exact entry in that user's profile `bank` (or a rule in the
-     profile's own `concepts`). Never put one person's answers into the generic files.
-   - Respect each user's answer rules in their profile (`facts.policy`).
-3. Add test cases for new/changed rules to `kb/test_concepts.js`, then run
-   `python kb/build_config.py` and `node kb/test_concepts.js <user>` (all must pass).
-4. Delete ONLY the entry lines that were processed. Keep this header and the `## Entries` heading.
-5. Tell the user to reload the extension and the LinkedIn tab so the updated knowledge is used.
-
-## Entries` heading.
-5. Tell the user to reload the extension so the updated knowledge is used.
+To fold them into the knowledge bank: control panel > Knowledge > Update with AI (uses your AI key), or
+press "Copy prompt" there and paste it into any AI chat, then paste its reply back with "Apply reply".
+Both run kb/ai_update.py, which checks every change before writing it and removes only the entries it
+handled. Reload the extension and the LinkedIn tab afterwards.
 
 ## Entries
 '@

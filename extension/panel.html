@@ -201,6 +201,7 @@
           <button data-k="rules">Rules</button>
           <button data-k="learned">Learned in runs</button>
           <button data-k="test">Test a question</button>
+          <button data-k="ai">Update with AI</button>
           <button data-k="raw">Advanced</button>
         </nav>
         <div id="k-bank" class="ksec card">
@@ -228,6 +229,38 @@
         <div id="k-test" class="ksec card hidden">
           <div class="toolbar"><input id="testQ" class="search" placeholder="Paste a question exactly as LinkedIn shows it"><button id="testBtn" class="btn primary">Test</button></div>
           <pre id="testOut" class="out"></pre>
+        </div>
+        <div id="k-ai" class="ksec card hidden">
+          <p class="note" style="margin-top:0">Questions you (or Claude) answered during runs wait in <code>kb/update_question_bank.md</code>: <b id="aiPending">-</b>.
+            An AI model folds them into the knowledge bank - widens rules that missed a wording, adds rules everyone can use,
+            or saves your personal answers. Every change is checked first (the pattern must work and must not take over other
+            questions; shared rules never hold personal values), a backup goes to <code>kb/backups/</code>, and only the handled questions leave the file.</p>
+          <div class="form-grid three" style="margin-top:14px">
+            <label>AI provider<select id="aiProvider">
+              <option value="">Choose...</option>
+              <option value="anthropic">Anthropic (Claude)</option><option value="openai">OpenAI</option><option value="gemini">Google Gemini</option>
+              <option value="openrouter">OpenRouter</option><option value="groq">Groq</option><option value="mistral">Mistral</option>
+              <option value="deepseek">DeepSeek</option><option value="xai">xAI (Grok)</option><option value="custom">Other (OpenAI-compatible URL)</option>
+            </select></label>
+            <label>API key<input id="aiKey" type="password" autocomplete="off" spellcheck="false" placeholder="paste your key"></label>
+            <label id="aiBaseBox" class="hidden">API address (base URL)<input id="aiBase" spellcheck="false" placeholder="https://.../v1"></label>
+          </div>
+          <div class="toolbar" style="margin-top:12px"><button id="aiCheck" class="btn">Check key</button><span id="aiKeyState" class="muted small"></span></div>
+          <div class="form-grid" style="margin-top:12px">
+            <label>Model<select id="aiModel" disabled><option value="">Check the key first</option></select></label>
+          </div>
+          <div class="toolbar" style="margin-top:14px">
+            <button id="aiUpdate" class="btn primary" disabled>Update knowledge bank</button>
+            <button id="aiCopy" class="btn ghost">Copy prompt</button>
+            <span id="aiRun" class="muted small"></span>
+          </div>
+          <p class="note">The key is kept in <code>kb/ai_settings.json</code> on this PC only (plain text, never committed). Your answered questions, rules and saved answers are sent to the provider you choose.</p>
+          <pre id="aiOut" class="out hidden"></pre>
+          <details id="aiPasteBox" class="generic" style="margin-top:14px"><summary>Paste a reply from a chat instead (after "Copy prompt")</summary>
+            <p class="note">Paste the prompt into any AI chat (or Claude in Cowork), copy its JSON reply, paste it here and press Apply reply.</p>
+            <textarea id="aiReply" rows="8" spellcheck="false" class="code" placeholder='{"actions": [...], "summary": "..."}'></textarea>
+            <div class="savebar"><button id="aiApply" class="btn primary">Apply reply</button></div>
+          </details>
         </div>
         <div id="k-raw" class="ksec card hidden">
           <p class="note">This user's whole profile file (<code>extension/profiles/&lt;id&gt;.json</code>): facts, answer rules, settings, answers and their own rules. Invalid JSON is rejected.</p>

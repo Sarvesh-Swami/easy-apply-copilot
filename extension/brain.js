@@ -1371,7 +1371,7 @@
   // ---------- public API ----------
   window.LEA = {
     __running: false, version: VERSION, S,
-    start(opts) { if (S.running) return 'already running'; if (!CFG.user) return 'No user is set up. Run onboard.bat, add a user (or pick one) with "Apply as this user", then reload this LinkedIn tab.'; run(opts); setTimeout(() => emit('status', window.LEA.status()), 50); return 'started'; },
+    start(opts) { if (S.running) return 'already running'; if (!CFG.user) return 'No user is set up. Open the control panel (start.bat) > Users, add a user (or pick one) with "Apply as this user", then reload this LinkedIn tab.'; run(opts); setTimeout(() => emit('status', window.LEA.status()), 50); return 'started'; },
     stop() { S.stopFlag = true; emit('status', { ...window.LEA.status(), stopping: true }); return 'stopping'; },
     status() {
       return { user: CFG.user, lastRun: S.lastRun && { remaining: S.lastRun.remaining }, records: S.records.length, running: S.running, native: S.native, phase: S.phase, job: S.job && { title: S.job.title, company: S.job.company, stats: S.job.stats }, pending: S.pending && { hold: !!S.pending.hold, kind: S.pending.kind, q: S.pending.q, type: S.pending.type, options: S.pending.options, error: S.pending.error, text: S.pending.text }, seq: S.seq, today: S.day, queue: S.queue.length };

@@ -231,6 +231,82 @@ function Save-ResumeBase([string]$user, [string]$tex) {
     SLog ("resume uploaded for $user - " + $(if ((Has $res 'ok') -and $res['ok']) { 'ok' } else { [string]$res['error'] }))
     return $res
 }
+# ---------------- knowledge bank: update with an AI model (kb\ai_update.py) ----------------
+$AiSettingsFile = Join-Path (Join-Path $Root 'kb') 'ai_settings.json'
+$AiScript = Join-Path (Join-Path $Root 'kb') 'ai_update.py'
+function Read-AiSettings { $s = $null; try { $s = Read-JsonFile $AiSettingsFile } catch {}; if (-not $s) { $s = New-Dict }; return $s }
+function Count-PendingQuestions {
+    if (-not (Test-Path -LiteralPath $QbFile)) { return 0 }
+    $t = [System.IO.File]::ReadAllText($QbFile, $Utf8); $at = $t.IndexOf('## Entries'); if ($at -ge 0) { $t = $t.Substring($at) }
+    return @($t -split "`n" | Where-Object { $_.TrimStart().StartsWith('{') }).Count
+}
+function Ai-Public {
+    $s = Read-AiSettings; $d = New-Dict
+    foreach ($k in 'provider', 'model', 'base') { $d[$k] = $(if (Has $s $k) { [string]$s[$k] } else { '' }) }
+    $key = $(if (Has $s 'key') { [string]$s['key'] } else { '' })
+    $d['has_key'] = [bool]$key
+    $d['key_hint'] = $(if ($key.Length -gt 10) { $key.Substring(0, 6) + '...' + $key.Substring($key.Length - 4) } elseif ($key) { 'saved' } else { '' })
+    $d['pending'] = Count-PendingQuestions
+    $d['running'] = [bool]($Shared.aiJob -and -not $Shared.aiJob.proc.HasExited)
+    $d['python'] = [bool](Test-Path -LiteralPath $PyExe)
+    return $d
+}
+# runs kb\ai_update.py and waits (models / prompt / apply); the key goes in an environment variable, not the command line
+function Run-AiTool([string[]]$cmdArgs, [string]$key = '', [int]$ms = 60000) {
+    if (-not (Test-Path -LiteralPath $PyExe)) { return (Err 'Python environment missing - run resume\setup.bat first') }
+    $tmp = Join-Path (Join-Path $Root 'logs') ('ai-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+    $out = $tmp + '.out.txt'; $err = $tmp + '.err.txt'
+    $pargs = @(('"' + $AiScript + '"')) + $cmdArgs
+    try {
+        $env:EAC_AI_KEY = $key
+        $p = Start-Process -FilePath $PyExe -ArgumentList $pargs -WorkingDirectory $Root -WindowStyle Hidden -RedirectStandardOutput $out -RedirectStandardError $err -PassThru
+    } catch { return (Err ('could not start Python: ' + $_.Exception.Message)) } finally { $env:EAC_AI_KEY = $null }
+    if (-not $p.WaitForExit($ms)) { try { $p.Kill() } catch {}; $r = Err ('no answer within ' + [int]($ms / 1000) + ' s') }
+    else {
+        $last = ''; try { $last = @(Get-Content -LiteralPath $out -Encoding UTF8 | Where-Object { $_.Trim().StartsWith('{') })[-1] } catch {}
+        if ($last) { $r = $Json.DeserializeObject($last) }
+        else { $e = ''; try { $e = Get-Content -LiteralPath $err -Raw -Encoding UTF8 } catch {}; $r = Err ('no result from Python: ' + $(if ($e) { $e.Substring([Math]::Max(0, $e.Length - 400)) } else { 'exit code ' + $p.ExitCode })) }
+    }
+    foreach ($f in $out, $err) { try { Remove-Item -LiteralPath $f -ErrorAction SilentlyContinue } catch {} }
+    return $r
+}
+function Ai-Changed($r) {
+    # personal answers are live at once; built-in rules need the extension reloaded
+    if ($r -and (Has $r 'users_changed') -and @($r['users_changed']).Count -gt 0 -and (Ext-Connected)) { [void](Queue-Cmd 'bg' 'pushProfile' $null) }
+    if ($r -and (Has $r 'applied')) { SLog ('knowledge bank updated: ' + @($r['applied']).Count + ' change(s), ' + @($r['rejected']).Count + ' refused, ' + [string]$r['left'] + ' question(s) left') }
+}
+function Start-AiUpdate {
+    if ($Shared.aiJob -and -not $Shared.aiJob.proc.HasExited) { return (Err 'an update is already running') }
+    if (-not (Test-Path -LiteralPath $PyExe)) { return (Err 'Python environment missing - run resume\setup.bat first') }
+    $tmp = Join-Path (Join-Path $Root 'logs') 'ai-update'
+    $out = $tmp + '.out.txt'; $err = $tmp + '.err.txt'
+    $p = Start-Process -FilePath $PyExe -ArgumentList @(('"' + $AiScript + '"'), 'update') -WorkingDirectory $Root -WindowStyle Hidden -RedirectStandardOutput $out -RedirectStandardError $err -PassThru
+    $Shared.aiJob = @{ proc = $p; out = $out; err = $err; started = [DateTime]::UtcNow; done = $false }
+    $Shared.aiLast = $null
+    SLog 'knowledge bank update started'
+    return (Ok @{ started = $true })
+}
+function Ai-Status {
+    $d = New-Dict; $j = $Shared.aiJob
+    $d['running'] = $false; $d['progress'] = @(); $d['result'] = $Shared.aiLast
+    if (-not $j) { return $d }
+    $lines = @(); try { $lines = @(Get-Content -LiteralPath $j.out -Encoding UTF8 -ErrorAction Stop) } catch {}
+    $d['progress'] = @($lines | Where-Object { $_.StartsWith('..') } | ForEach-Object { $_.Substring(3) })
+    $d['seconds'] = [int]([DateTime]::UtcNow - $j.started).TotalSeconds
+    if (-not $j.proc.HasExited) {
+        if ($d['seconds'] -gt 900) { try { $j.proc.Kill() } catch {}; $Shared.aiLast = Err 'the update took over 15 minutes and was stopped'; $j.done = $true }
+        else { $d['running'] = $true; return $d }
+    }
+    if (-not $j.done) {
+        $j.done = $true
+        $last = @($lines | Where-Object { $_.Trim().StartsWith('{') })[-1]
+        if ($last) { $Shared.aiLast = $Json.DeserializeObject($last) }
+        else { $e = ''; try { $e = Get-Content -LiteralPath $j.err -Raw -Encoding UTF8 } catch {}; $Shared.aiLast = Err ('no result from Python: ' + $(if ($e) { $e.Substring([Math]::Max(0, $e.Length - 400)) } else { 'exit code ' + $j.proc.ExitCode })) }
+        Ai-Changed $Shared.aiLast
+    }
+    $d['result'] = $Shared.aiLast
+    return $d
+}
 function Start-Tailor($d) {
     $id = [string]$d['job_id']
     if ($id -notmatch '^\d{4,15}$') { return }
@@ -490,6 +566,47 @@ function Handle($ctx) {
             if ($section -eq 'facts' -or $section -eq 'whole') { $ix = Get-Index; [void](Save-Index $ix['active']) }
             if (Ext-Connected) { [void](Queue-Cmd 'bg' 'pushProfile' $null) }
             Send-Json $ctx (Ok @{ updated = $p['updated']; applied = (Ext-Connected) }); return
+        }
+        '/api/ai/settings' {
+            if ($method -eq 'POST') {
+                $s = Read-AiSettings
+                $prov = [string]$body['provider']
+                if ($prov -and $prov -ne [string]$s['provider']) { $s['provider'] = $prov; $s['model'] = ''; if (-not $body['key']) { $s['key'] = '' } }
+                if ($body['key']) { $s['key'] = ([string]$body['key']).Trim() }
+                if ($null -ne $body['base']) { $s['base'] = ([string]$body['base']).Trim() }
+                if ($null -ne $body['model']) { $s['model'] = [string]$body['model'] }
+                Write-JsonFile $AiSettingsFile $s
+            }
+            Send-Json $ctx (Ai-Public); return
+        }
+        '/api/ai/models' {
+            $s = Read-AiSettings
+            $prov = [string]$body['provider']; $key = ([string]$body['key']).Trim(); $base = ([string]$body['base']).Trim()
+            if (-not $key -and $prov -eq [string]$s['provider']) { $key = [string]$s['key'] }
+            $a = @('models', '--provider', $prov); if ($base) { $a += @('--base', ('"' + $base + '"')) }
+            $r = Run-AiTool $a $key 45000
+            if ((Has $r 'ok') -and $r['ok']) {               # the key works: keep it with this provider
+                if ($prov -ne [string]$s['provider']) { $s['model'] = '' }
+                $s['provider'] = $prov; $s['key'] = $key; $s['base'] = $base
+                $ids = @($r['models'] | ForEach-Object { $_['id'] })
+                if ($s['model'] -and $ids -notcontains $s['model']) { $s['model'] = '' }
+                Write-JsonFile $AiSettingsFile $s
+                $r['settings'] = Ai-Public
+            }
+            Send-Json $ctx $r; return
+        }
+        '/api/ai/prompt' { Send-Json $ctx (Run-AiTool @('prompt') '' 30000); return }
+        '/api/ai/update' { Send-Json $ctx (Start-AiUpdate); return }
+        '/api/ai/status' { Send-Json $ctx (Ai-Status); return }
+        '/api/ai/apply' {
+            $reply = [string]$body['reply']
+            if ($reply.Trim().Length -lt 10) { Send-Json $ctx (Err 'paste the AI reply first'); return }
+            $f = Join-Path (Join-Path $Root 'kb') 'ai_reply.json'
+            [System.IO.File]::WriteAllText($f, $reply, $Utf8)
+            $r = Run-AiTool @('apply', ('"' + $f + '"')) '' 120000
+            try { Remove-Item -LiteralPath $f -ErrorAction SilentlyContinue } catch {}
+            Ai-Changed $r
+            Send-Json $ctx $r; return
         }
         '/api/resume/status' {
             Send-Json $ctx (Resume-Status ([string]$q['user'])); return

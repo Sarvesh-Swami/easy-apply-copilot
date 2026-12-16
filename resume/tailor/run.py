@@ -136,7 +136,8 @@ def main():
         ap.error("say which jobs: --job, --jobs or --all")
     user = a.user or active_user()
     if not base_for(user):
-        ap.error(f"no resume for user '{user}': add it on the Users page (Resume step), or put a marked resume in resume/users/<id>/base.tex")
+        who = f"user '{user}'" if user else "any user yet"
+        ap.error(f"no resume for {who}: upload your .tex on the Users page (Resume step), then run this again")
     base_tex = template.read_base(base_for(user))
     library, layout = library_for(user, template.base_parts(base_tex)), layout_for(user, base_tex)
     if a.out == OUT:

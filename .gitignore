@@ -33,6 +33,10 @@ kb/update_question_bank.md
 kb/bank.json
 kb/learned.json
 kb/job_apply_kb.json
+# Knowledge > Update with AI: your API key, backups of every update, a pasted reply being applied
+kb/ai_settings.json
+kb/backups/
+kb/ai_reply.json
 
 # --- keyword extraction ---
 # saved job descriptions and their keywords (grows every day, not committed)

@@ -119,12 +119,12 @@ def mark_skills(tex, sec, warn):
             items = body[k + 1:ie]
             end = ie + 1
         else:
-            nxt = re.search(r"\\\\|\\textbf\{|\}\s*\}|\\end\{", body[rest_start:])
+            nxt = re.search(r"\\\\|\\textbf\{|\\item\b|\}\s*\}|\\end\{", body[rest_start:])
             end = rest_start + (nxt.start() if nxt else len(body) - rest_start)
             items = body[rest_start:end]
         items = " ".join(strip_comments(x) for x in items.split("\n"))
         label = label.rstrip().rstrip(":").strip()
-        items = items.strip().lstrip(":").strip()
+        items = items.strip().lstrip(":").strip().lstrip("&").strip()     # "&" = a table column
         if items.endswith("\\\\"):
             items = items[:-2].strip()
         parts = split_top(items)
@@ -139,8 +139,12 @@ def mark_skills(tex, sec, warn):
     if not rows:
         raise ValueError("could not find skill rows in the '%s' section - each row should look like "
                          "\\textbf{Languages:} Python, SQL \\\\ (or Jake's \\textbf{Languages}{: Python, SQL} \\\\)" % title)
-    if "tabular" in body[:first]:
-        warn.append("the skills section uses a table; it was turned into plain rows")
+    table = re.search(r"\\begin\{tabular[x*]?\}", body[:first])
+    tend = re.search(r"\\end\{tabular[x*]?\}", body[last:]) if table else None
+    if table:
+        warn.append("the skills section was a table; it is now a plain list of rows (same text)")
+    if re.search(r"\\item\b", body[first:last]):
+        warn.append("each skill row was its own \\item; the rows are now one item with line breaks")
     if len(rows) < 2:
         warn.append("only one skill row was found; tailoring works best with 3-6 rows (Languages, Frameworks, Cloud ...)")
     # start of the first row's line and end of the last row's line
@@ -160,6 +164,13 @@ def mark_skills(tex, sec, warn):
         block += "    " + after.strip()
     else:
         block = block.rstrip("\n")
+    if table and tend:                              # replace the whole table with the usual row list
+        ts = body.rfind("\n", 0, table.start()) + 1
+        te = body.find("\n", last + tend.end())
+        te = len(body) if te < 0 else te
+        block = ("\\begin{itemize}[leftmargin=0in, label={}]\n    \\small{\\item{\n%@skills-begin\n" + "\n".join(lines)
+                 + "\n%@skills-end\n    }}\n\\end{itemize}")
+        ls, le = ts, te
     new_body = body[:ls] + block + body[le:]
     return tex[:b] + new_body + tex[e:], [(l, p) for l, p in rows]
 

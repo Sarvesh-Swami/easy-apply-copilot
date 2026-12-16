@@ -170,8 +170,15 @@ LEA.exportLearned()   learned answers (merge into the user's profile bank)
 - Exact answers for one person: that user's `extension/profiles/<id>.json` -> `bank`
   (lowercase question, no `?` or `*`).
 - Rules that work for everyone: `kb/build_config.py` (`CONCEPTS`, answers point to profile fields with
-  `@F:...`), then `python kb/build_config.py` and `node kb/test_concepts.js`.
-- Answers typed during runs collect in `kb/update_question_bank.md`; ask Claude to process it.
+  `@F:...`), then `python kb/build_config.py`.
+- Answers typed during runs collect in `kb/update_question_bank.md`. Fold them into the knowledge bank from the
+  control panel: **Knowledge > Update with AI** - pick a provider (Anthropic, OpenAI, Gemini, OpenRouter, Groq,
+  Mistral, DeepSeek, xAI or any OpenAI-compatible URL), paste your API key, **Check key**, choose a model and press
+  **Update knowledge bank**. Or press **Copy prompt**, paste it into any AI chat (or Claude in Cowork) and paste the
+  reply back with **Apply reply**. `kb/ai_update.py` checks every change before writing it (rules must compile, must
+  match their questions and must not take over other questions; shared rules never hold personal values), keeps a
+  backup in `kb/backups/` and removes only the handled questions. New shared rules go to `kb/rules.json` (committed);
+  personal answers go to the user's profile. Reload the extension and the LinkedIn tab afterwards.
 
 ## Limits of v0.1
 

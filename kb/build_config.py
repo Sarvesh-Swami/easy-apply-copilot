@@ -101,10 +101,38 @@ TIMING = {  # milliseconds
     "betweenJobs": [700, 2200], "pageLoad": 8000, "helpTimeout": 120000,
 }
 
+def load_rules():
+    """kb/rules.json - built-in rules added by Knowledge > Update with AI (kb/ai_update.py)."""
+    try:
+        with open(K('kb', 'rules.json'), encoding='utf-8-sig') as f:
+            r = json.load(f)
+    except (OSError, ValueError):
+        r = {}
+    return {"rules": r.get("rules", []), "widen": r.get("widen", {})}
+
+
+def all_concepts(rules=None):
+    """The rules above + kb/rules.json: added rules go first (they are the most specific), widened
+    rules get the extra wordings OR-ed onto their pattern. First match wins."""
+    rules = rules if rules is not None else load_rules()
+    added = [[r["id"], r["pattern"], r["answer"]] for r in rules.get("rules", [])]
+    out = []
+    for cid, rx, a in added + [list(c) for c in CONCEPTS]:
+        extra = rules.get("widen", {}).get(cid, [])
+        if extra:
+            rx = "|".join(["(?:%s)" % rx] + ["(?:%s)" % e for e in extra])
+        re.compile(rx, re.I)
+        out.append([cid, rx, a])
+    ids = [c[0] for c in out]
+    dup = {i for i in ids if ids.count(i) > 1}
+    if dup:
+        raise ValueError('rule names used twice: ' + ', '.join(sorted(dup)))
+    return out
+
+
 def main():
-    for _, rx, _a in CONCEPTS:
-        re.compile(rx)
-    cfg = {"version": 2, "facts": FACTS, "bank": {}, "concepts": CONCEPTS, "filters": FILTERS,
+    concepts = all_concepts()
+    cfg = {"version": 2, "facts": FACTS, "bank": {}, "concepts": concepts, "filters": FILTERS,
            "timing": TIMING, "maxJobsPerRun": 20, "dailyCap": 40, "fillOptional": True, "pasteOver": 90, "maxTries": 2, "helper": "claude",
            "search": {"keywords": "AI Engineer", "location": "India", "sort": "DD", "posted": "", "workplace": ""}, "autoSubmit": True,
            "input": "real", "onHelpTimeout": "skip_job",
@@ -117,7 +145,7 @@ def main():
            "// Each person's answers live in extension/profiles/ (made by onboard.bat).\n"
            "window.LEA_CONFIG = " + json.dumps(cfg, ensure_ascii=False, indent=1) + ";\n")
     open(K('extension', 'config.js'), 'w', encoding='utf-8').write(out)
-    print('config.js written:', len(CONCEPTS), 'generic rules')
+    print('config.js written:', len(concepts), 'generic rules')
 
 if __name__ == '__main__':
     main()

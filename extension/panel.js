@@ -49,6 +49,7 @@ document.querySelectorAll('#ksub button').forEach(b => b.onclick = () => {
   document.querySelectorAll('#ksub button').forEach(x => x.classList.toggle('on', x === b));
   document.querySelectorAll('.ksec').forEach(s => s.classList.toggle('hidden', s.id !== 'k-' + b.dataset.k));
   if (b.dataset.k === 'learned') loadLearned(); if (b.dataset.k === 'raw') $('rawJson').value = JSON.stringify(USER || {}, null, 2);
+  if (b.dataset.k === 'ai') aiLoad();
 });
 
 // ---------- connection + status ----------
@@ -408,3 +409,86 @@ function fillAll() { fillRun(); fillSettings(); fillProfile(); renderKnowledge()
   await refreshStatus(); loadJobs(); loadLogs();
   setInterval(refreshStatus, 1500);
 })();
+
+// ---------- Knowledge > Update with AI (kb/ai_update.py through the app) ----------
+let AI = {}, aiTimer = null;
+function aiShow() {
+  $('aiPending').textContent = AI.pending === undefined ? '-' : AI.pending + (AI.pending === 1 ? ' question' : ' questions');
+  $('aiBaseBox').classList.toggle('hidden', $('aiProvider').value !== 'custom');
+  $('aiKey').placeholder = AI.has_key && $('aiProvider').value === AI.provider ? (AI.key_hint && AI.key_hint !== 'saved' ? 'saved key ' + AI.key_hint : 'key saved') + ' (type to replace)' : 'paste your key';
+  $('aiUpdate').disabled = !!AI.running || !AI.has_key || !AI.model || !AI.pending;
+  $('aiUpdate').title = !AI.has_key ? 'Check a key first' : !AI.model ? 'Choose a model' : !AI.pending ? 'No answered questions are waiting' : '';
+}
+async function aiLoad() {
+  const r = await APP.api('/api/ai/settings'); if (!r || r.error) return toast((r && r.error) || 'The app is not running', 4000);
+  AI = r; $('aiProvider').value = r.provider || ''; $('aiBase').value = r.base || '';
+  if (r.model) $('aiModel').innerHTML = `<option value="${esc(r.model)}">${esc(r.model)}</option>`, $('aiModel').disabled = false;
+  $('aiKeyState').textContent = r.has_key ? 'Key saved' + (r.model ? ' - model ' + r.model : ' - check it to list the models') : '';
+  if (!r.python) $('aiKeyState').textContent = 'Python environment missing - run resume\\setup.bat first';
+  aiShow(); if (r.running) aiPoll();
+}
+$('aiProvider').onchange = () => { $('aiModel').innerHTML = '<option value="">Check the key first</option>'; $('aiModel').disabled = true; $('aiKeyState').textContent = ''; aiShow(); };
+$('aiCheck').onclick = async () => {
+  const provider = $('aiProvider').value; if (!provider) return toast('Choose the AI provider first', 3000);
+  const key = $('aiKey').value.trim();
+  if (!key && !(AI.has_key && AI.provider === provider)) return toast('Paste the API key first', 3000);
+  $('aiCheck').disabled = true; $('aiKeyState').textContent = 'Checking the key...';
+  const r = await APP.api('/api/ai/models', { provider, key, base: $('aiBase').value.trim() });
+  $('aiCheck').disabled = false;
+  if (!r || !r.ok) { $('aiKeyState').textContent = 'Not working: ' + ((r && r.error) || 'no answer from the app'); return; }
+  AI = r.settings || AI; $('aiKey').value = '';
+  const ms = r.models || [];
+  $('aiModel').innerHTML = (ms.length ? '<option value="">Choose a model...</option>' : '<option value="">No models for this key</option>') +
+    ms.map(m => `<option value="${esc(m.id)}"${m.id === AI.model ? ' selected' : ''}>${esc(m.name && m.name !== m.id ? m.name + '  (' + m.id + ')' : m.id)}</option>`).join('');
+  $('aiModel').disabled = !ms.length;
+  $('aiKeyState').textContent = `Key works - ${ms.length} model${ms.length === 1 ? '' : 's'} available`;
+  aiShow();
+};
+$('aiModel').onchange = async () => { const r = await APP.api('/api/ai/settings', { model: $('aiModel').value }); if (r && !r.error) AI = r; aiShow(); };
+function aiReport(r) {
+  const o = $('aiOut'); o.classList.remove('hidden');
+  if (!r || r.error || r.ok === false) { o.textContent = 'Not updated: ' + ((r && r.error) || 'no answer from the app'); return; }
+  const L = [];
+  if (r.summary) L.push(r.summary, '');
+  const say = a => a.do === 'skip' ? 'skipped' : a.do === 'widen_rule' ? `rule "${a.rule}" now also matches: ${a.pattern}` : a.do === 'add_rule' ? `new rule "${a.rule}" -> ${a.answer}` : a.do === 'bank' ? `saved answer for ${a.user}: ${a.answer}` : a.do === 'user_rule' ? `new rule for ${a.user} "${a.rule}" -> ${a.answer}` : a.do;
+  L.push(`Changed (${(r.applied || []).length}):`);
+  (r.applied || []).forEach(a => L.push(`  + ${say(a)}    [${a.questions.length} question${a.questions.length === 1 ? '' : 's'}: ${a.questions[0].slice(0, 70)}${a.questions.length > 1 ? ' ...' : ''}]`));
+  if ((r.rejected || []).length) { L.push('', `Refused (${r.rejected.length}) - these questions stay in the file:`); r.rejected.forEach(a => L.push(`  - ${a.do}: ${a.error}    [${a.questions[0].slice(0, 60)}]`)); }
+  const miss = (r.answers_now || []).filter(x => x.now === null && !/^@SKIP$/.test(x.was));
+  if ((r.answers_now || []).length) L.push('', `Now answered by the knowledge bank: ${(r.answers_now.length - miss.length)} of ${r.answers_now.length} handled questions` + (miss.length ? ' (the rest were skipped as one-off or already learned)' : ''));
+  L.push('', `Questions left in the file: ${r.left ?? '-'}` + (r.backup ? `   Backup: ${r.backup}` : ''));
+  if ((r.applied || []).some(a => a.do !== 'skip')) L.push('', 'Reload the extension (chrome://extensions) and the LinkedIn tab so the new rules are used.');
+  o.textContent = L.join('\n');
+}
+async function aiPoll() {
+  clearTimeout(aiTimer);
+  const r = await APP.api('/api/ai/status'); if (!r || r.error) { $('aiRun').textContent = ''; return; }
+  if (r.running) {
+    AI.running = true; aiShow();
+    $('aiRun').textContent = (r.progress.slice(-1)[0] || 'Starting...') + ` (${r.seconds}s)`;
+    aiTimer = setTimeout(aiPoll, 1500); return;
+  }
+  AI.running = false; $('aiRun').textContent = '';
+  if (r.result) { aiReport(r.result); if (r.result.ok) { toast('Knowledge bank updated', 3500); await loadOV(); } }
+  aiLoad();
+}
+$('aiUpdate').onclick = async () => {
+  if (!confirm(`Send ${AI.pending} answered question(s) to ${$('aiProvider').selectedOptions[0].textContent} (${AI.model}) and apply its changes to the knowledge bank?`)) return;
+  const r = await APP.api('/api/ai/update', {}); if (!r || r.error) return toast((r && r.error) || 'Not started', 4500);
+  $('aiOut').classList.add('hidden'); AI.running = true; aiShow(); aiPoll();
+};
+$('aiCopy').onclick = async () => {
+  const r = await APP.api('/api/ai/prompt'); if (!r || !r.ok) return toast('No prompt: ' + ((r && r.error) || 'no answer'), 4500);
+  if (!r.entries) return toast('No answered questions are waiting - nothing to copy', 3500);
+  try { await navigator.clipboard.writeText(r.prompt); }
+  catch (e) { const t = document.createElement('textarea'); t.value = r.prompt; document.body.appendChild(t); t.select(); document.execCommand('copy'); t.remove(); }
+  $('aiPasteBox').open = true;
+  toast(`Prompt copied (${r.entries} question${r.entries === 1 ? '' : 's'}). Paste it into any AI chat, then paste the reply below.`, 6000);
+};
+$('aiApply').onclick = async () => {
+  const reply = $('aiReply').value.trim(); if (!reply) return toast('Paste the AI reply first', 3000);
+  $('aiApply').disabled = true;
+  const r = await APP.api('/api/ai/apply', { reply });
+  $('aiApply').disabled = false; aiReport(r);
+  if (r && r.ok) { $('aiReply').value = ''; toast('Knowledge bank updated', 3500); await loadOV(); aiLoad(); }
+};
