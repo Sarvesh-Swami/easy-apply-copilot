@@ -40,16 +40,17 @@ def main():
         import pdfplumber  # noqa: F401
         print("[ok] Python packages")
     except ImportError:
-        print("[!!] pdfplumber is missing - run resume\\setup.bat")
+        print("[!!] pdfplumber is missing - run setup.bat")
         ok = False
     import fitter
     if fitter.PDFLATEX == "pdflatex" and not shutil.which("pdflatex"):
-        print("[!!] pdflatex not found - install MiKTeX (resume\\setup.bat offers to) and open a new window")
+        print("[!!] pdflatex not found - install MiKTeX (setup.bat offers to)")
         return 1
     print("[ok] pdflatex:", fitter.PDFLATEX)
     folder = tempfile.mkdtemp(prefix="eac_check_")
     try:
-        pdf = fitter.compile_tex(TEST, folder, "check")
+        print("     building a test page (the first time MiKTeX downloads a few packages - can take a few minutes)...", flush=True)
+        pdf = fitter.compile_tex(TEST, folder, "check", timeout=900)
         m = fitter.measure(pdf)
         print("[ok] test resume built (%d page)" % m["pages"])
     except Exception as ex:                                         # noqa: BLE001

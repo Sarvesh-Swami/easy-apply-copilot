@@ -17,7 +17,9 @@ $QbFile = Join-Path $Root 'kb\update_question_bank.md'
 $JobsDir = Join-Path $Root 'keywords\jobs'
 $ResumeDir = Join-Path $Root 'resume'
 $AppliedDir = Join-Path $Root 'applied'
-$PyExe = Join-Path $Root 'keywords\.venv\Scripts\python.exe'
+# the app's Python (made by setup.bat); older installs had it in keywords\.venv
+$PyExe = Join-Path (Join-Path (Join-Path $Root '.venv') 'Scripts') 'python.exe'
+if (-not (Test-Path -LiteralPath $PyExe)) { $old = Join-Path $Root 'keywords\.venv\Scripts\python.exe'; if (Test-Path -LiteralPath $old) { $PyExe = $old } }
 if (-not $Shared.tailors) { $Shared.tailors = [hashtable]::Synchronized(@{}) }
 $LogFile = Join-Path $Root 'logs\server.log'
 $Json = New-Object System.Web.Script.Serialization.JavaScriptSerializer
@@ -223,7 +225,7 @@ function Save-ResumeBase([string]$user, [string]$tex) {
         try { $last = @(Get-Content -LiteralPath $out -Encoding UTF8 | Where-Object { $_.Trim().StartsWith('{') })[-1] } catch {}
         if ($last) { $res = $Json.DeserializeObject($last) }
         else { $e = ''; try { $e = Get-Content -LiteralPath $err -Raw -Encoding UTF8 } catch {}; $res = Err ('no result from Python: ' + $(if ($e) { $e.Substring([Math]::Max(0, $e.Length - 300)) } else { 'exit code ' + $p.ExitCode })) }
-        if ($extra.Count -gt 0 -and $res -and (Has $res 'warnings')) { $res['warnings'] = @($res['warnings']) + @('the test build took too long (MiKTeX may be installing packages) - run resume\setup.bat once') }
+        if ($extra.Count -gt 0 -and $res -and (Has $res 'warnings')) { $res['warnings'] = @($res['warnings']) + @('the test build took too long (MiKTeX may be installing packages) - run Setup once') }
         break
     }
     foreach ($f in 'upload.tex', 'mark.out.txt', 'mark.err.txt') { try { Remove-Item -LiteralPath (Join-Path $dir $f) -ErrorAction SilentlyContinue } catch {} }
@@ -253,7 +255,7 @@ function Ai-Public {
 }
 # runs kb\ai_update.py and waits (models / prompt / apply); the key goes in an environment variable, not the command line
 function Run-AiTool([string[]]$cmdArgs, [string]$key = '', [int]$ms = 60000) {
-    if (-not (Test-Path -LiteralPath $PyExe)) { return (Err 'Python environment missing - run resume\setup.bat first') }
+    if (-not (Test-Path -LiteralPath $PyExe)) { return (Err 'Python environment missing - run Setup (setup.bat) first') }
     $tmp = Join-Path (Join-Path $Root 'logs') ('ai-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
     $out = $tmp + '.out.txt'; $err = $tmp + '.err.txt'
     $pargs = @(('"' + $AiScript + '"')) + $cmdArgs
@@ -277,7 +279,7 @@ function Ai-Changed($r) {
 }
 function Start-AiUpdate {
     if ($Shared.aiJob -and -not $Shared.aiJob.proc.HasExited) { return (Err 'an update is already running') }
-    if (-not (Test-Path -LiteralPath $PyExe)) { return (Err 'Python environment missing - run resume\setup.bat first') }
+    if (-not (Test-Path -LiteralPath $PyExe)) { return (Err 'Python environment missing - run Setup (setup.bat) first') }
     $tmp = Join-Path (Join-Path $Root 'logs') 'ai-update'
     $out = $tmp + '.out.txt'; $err = $tmp + '.err.txt'
     $p = Start-Process -FilePath $PyExe -ArgumentList @(('"' + $AiScript + '"'), 'update') -WorkingDirectory $Root -WindowStyle Hidden -RedirectStandardOutput $out -RedirectStandardError $err -PassThru
@@ -314,7 +316,7 @@ function Start-Tailor($d) {
     $fail = New-Dict; $fail['ok'] = $false
     $user = [string]$d['user']
     if (-not $user -or -not (Test-Path -LiteralPath (Join-Path (User-ResumeDir $user) 'base.tex'))) { $fail['error'] = "no resume uploaded for this user - add your .tex on the Users page (Resume step)"; Send-ResumeResult $id $fail; return }
-    if (-not (Test-Path -LiteralPath $PyExe)) { $fail['error'] = 'Python environment missing - run resume\setup.bat'; Send-ResumeResult $id $fail; return }
+    if (-not (Test-Path -LiteralPath $PyExe)) { $fail['error'] = 'Python environment missing - run Setup (setup.bat)'; Send-ResumeResult $id $fail; return }
     $reqDir = Join-Path (Join-Path $ResumeDir 'out') '_requests'
     if (-not (Test-Path -LiteralPath $reqDir)) { New-Item -ItemType Directory -Force -Path $reqDir | Out-Null }
     $req = Join-Path $reqDir ($id + '.json'); $out = Join-Path $reqDir ($id + '.out.txt'); $err = Join-Path $reqDir ($id + '.err.txt')
@@ -616,7 +618,7 @@ function Handle($ctx) {
             if (-not $id -or -not (Get-Profile $id)) { Send-Json $ctx (Err "no such user: $id"); return }
             if ($tex.Length -lt 50 -or $tex -notmatch '\\begin\{document\}') { Send-Json $ctx (Err 'that is not a LaTeX resume (.tex with \begin{document})'); return }
             if ($tex.Length -gt 500KB) { Send-Json $ctx (Err 'the .tex file is too large'); return }
-            if (-not (Test-Path -LiteralPath $PyExe)) { Send-Json $ctx (Err 'Python environment missing - run resume\setup.bat first'); return }
+            if (-not (Test-Path -LiteralPath $PyExe)) { Send-Json $ctx (Err 'Python environment missing - run Setup (setup.bat) first'); return }
             $r = Save-ResumeBase $id $tex
             $r['status'] = Resume-Status $id
             Send-Json $ctx $r; return
@@ -685,6 +687,25 @@ function Handle($ctx) {
     }
 }
 
+# Profiles made before custom resumes existed: switch the feature on only for people who already have a resume
+# in resume\users\<id>\; everyone else keeps it off and gets a one-time offer in the control panel.
+function Set-TailorDefaults {
+    if (-not (Test-Path -LiteralPath $ProfDir)) { return }
+    foreach ($f in @(Get-ChildItem -LiteralPath $ProfDir -Filter '*.json' -File)) {
+        if ($f.Name -eq 'app.json' -or $f.Name -eq 'index.json') { continue }
+        try {
+            $p = Read-JsonFile $f.FullName
+            if (-not $p -or -not (Has $p 'id')) { continue }
+            if (-not (Has $p 'settings') -or -not ($p['settings'] -is [System.Collections.IDictionary])) { $p['settings'] = New-Dict }
+            if (Has $p['settings'] 'tailorResume') { continue }
+            $has = Test-Path -LiteralPath (Join-Path (User-ResumeDir ([string]$p['id'])) 'base.tex')
+            $p['settings']['tailorResume'] = [bool]$has
+            Write-JsonFile $f.FullName $p
+            SLog ("custom resume for " + [string]$p['id'] + ": " + $(if ($has) { 'on (resume found)' } else { 'off until a resume is uploaded' }))
+        } catch { SLog ('could not check ' + $f.Name + ': ' + $_.Exception.Message) }
+    }
+}
+Set-TailorDefaults
 SLog ('server listening on ' + ($Listener.Prefixes -join ' '))
 while ($Listener.IsListening) {
     $ctx = $null

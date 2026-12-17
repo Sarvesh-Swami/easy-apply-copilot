@@ -136,13 +136,14 @@
 
   // ---------- wizard ----------
   let W = null;
-  function openWizard(editing) {
+  function openWizard(editing, opts = {}) {
     const others = users.filter(u => !editing || u.id !== editing.id);
-    W = { editing, others, step: 0, src: others[0] || null, same: {} };
+    W = { editing, others, step: opts.step || 0, src: others[0] || null, same: {} };
     $('wizSrc').innerHTML = others.map((u, i) => `<option value="${i}">${esc(u.name)}</option>`).join('');
     $('wizSrcBox').classList.toggle('hidden', !others.length);
     $('wizSrc').onchange = () => { collect(); W.src = others[+$('wizSrc').value]; render(); };
     W.vals = {}; Q.forEach(q => { W.vals[q.key] = fieldValue(editing, q); if (!editing && others.length && q.generic) { W.same[q.key] = true; } });
+    if (opts.tailor) W.vals['settings.tailorResume'] = 'true';             // opened from "Set it up": they want it on
     W.copyBank = !editing;
     $('wizSteps').innerHTML = STEPS.map(([t], i) => `<button data-i="${i}"><span class="n">${i + 1}.</span>${esc(t)}</button>`).join('');
     $('wizSteps').querySelectorAll('button').forEach(b => b.onclick = () => { collect(); W.step = +b.dataset.i; render(); });
@@ -165,8 +166,8 @@
       <div class="rs-now">${now}</div>${warn}
       <div class="hint">Works with Jake's resume template and similar ones: a <i>Skills</i> section with rows like <code>\\textbf{Languages:} Python, SQL</code> and bullets written with <code>\\resumeItem{...}</code>. In Overleaf, open your main .tex file and use its download button. Only the skills (and the summary and bullets, if you add a wording library) change; everything else stays as you wrote it.</div>
       <ul class="rs-check">
-        ${line(r.python, r.python ? 'Python environment ready' : 'Python environment missing - run <b>resume\\setup.bat</b>')}
-        ${line(!!r.pdflatex, r.pdflatex ? 'LaTeX (pdflatex) found' : 'LaTeX not installed - run <b>resume\\setup.bat</b> (installs MiKTeX)')}
+        ${line(r.python, r.python ? 'Python environment ready' : 'Python environment missing - run <b>Setup</b> (the Setup icon in the project folder)')}
+        ${line(!!r.pdflatex, r.pdflatex ? 'LaTeX (pdflatex) found' : 'LaTeX not installed - run <b>Setup</b> (it installs MiKTeX)')}
       </ul>
     </div>`;
   }
@@ -241,11 +242,13 @@
       if (q.key.startsWith('filters.')) { v = regexFromWords(v); if (!v && q.key === 'filters.include') { if (p.filters) delete p.filters.include; continue; } }
       else if (q.kind === 'date') { const [y, m, d] = v ? v.split('-').map(Number) : [0, 0, 0]; v = { y, m, d }; }
       else if (q.key === 'settings.maxJobsPerRun' || q.key === 'settings.dailyCap') v = parseInt(v || '20', 10);
-      else if (q.key === 'settings.tailorResume') v = v !== 'false';
+      else if (q.key === 'settings.tailorResume') v = v !== 'false' && (!!W.tex || !!(W.rs && W.rs.has_base));   // on only with a resume
       set(p, q.key, v);
     }
     if (!get(p, 'facts.expected_monthly') && get(p, 'facts.expected_ctc')) set(p, 'facts.expected_monthly', String(Math.round(+get(p, 'facts.expected_ctc') / 12)));
     set(p, 'settings.search.sort', 'DD');
+    set(p, 'settings.resumeOfferSeen', true);                                // they have seen the Resume step
+    const wantedTailor = String(valueFor(Q.find(q => q.key === 'settings.tailorResume')) ?? '') !== 'false';
     set(p, 'facts.name', `${get(p, 'facts.first_name')} ${get(p, 'facts.last_name')}`.trim());
     if (!W.editing && W.copyBank && W.src && W.src.bank) {
       for (const [k, a] of Object.entries(W.src.bank)) if ((/^@/.test(String(a)) || /^(Yes|No)$/.test(String(a))) && p.bank[k] === undefined) p.bank[k] = a;
@@ -253,10 +256,14 @@
     const r = await APP.api('/api/users/save', { id: W.editing ? W.editing.id : null, profile: p });
     if (!r || r.error) return toast('Not saved: ' + ((r && r.error) || 'no answer'), 5000);
     const wasNew = !W.editing, name = p.facts.name, tex = W.tex; close();
+    const offNote = wantedTailor && !p.settings.tailorResume ? ' - custom resume stays off until you upload your resume .tex (Edit > Resume)' : '';
     if (tex) {
       toast('Reading your resume and test-building it (up to a minute)...', 60000);
       const x = await APP.api('/api/resume/base', { id: r.id, tex });
-      if (!x || x.error || !x.ok) alert('The user was saved, but the resume could not be used:\n\n' + ((x && x.error) || 'no answer from the app') + '\n\nFix the .tex and upload it again with Edit > Resume.');
+      if (!x || x.error || !x.ok) {
+        if (p.settings.tailorResume) { p.settings.tailorResume = false; await APP.api('/api/users/save', { id: r.id, profile: p }); }   // nothing to build from
+        alert('The user was saved, but the resume could not be used, so custom resume stays off:\n\n' + ((x && x.error) || 'no answer from the app') + '\n\nFix the .tex and upload it again with Edit > Resume.');
+      }
       else {
         const msg = `Resume saved: ${(x.skills_rows || []).length} skill rows, ${x.bullets || 0} bullets${x.summary ? ', summary' : ''}.`;
         if (x.warnings && x.warnings.length) alert(msg + '\n\nNotes:\n- ' + x.warnings.join('\n- ')); else toast(msg, 5000);
@@ -264,9 +271,15 @@
     }
     await afterChange();
     if (wasNew && active !== r.id && confirm(`${name} was added. Apply as ${name} now?`)) { await APP.api('/api/users/activate', { id: r.id }); await afterChange(); }
-    toast(wasNew ? name + ' added' : 'Saved');
+    toast((wasNew ? name + ' added' : 'Saved') + offNote, offNote ? 7000 : 2600);
   };
 
-  window.Users = { load };
+  // straight to the Resume step for one user (the "Set it up" card)
+  async function openResume(id) {
+    if (!users.length) await load();
+    const u = users.find(x => x.id === id); if (!u) return toast('User not found: ' + id, 4000);
+    openWizard(u, { step: RESUME_STEP, tailor: true });
+  }
+  window.Users = { load, openResume };
   load();
 })();

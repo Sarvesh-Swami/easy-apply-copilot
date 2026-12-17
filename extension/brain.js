@@ -553,7 +553,7 @@
     if (CFG.input !== 'real') { log('native_lost', { fallback: 'dom' }); return; }
     // "Real input only": never carry on with in-page clicks - wait for the hands to come back, else stop.
     log('native_lost', { fallback: 'waiting for hands' });
-    decide('issue', 'Real mouse/keyboard stopped responding - waiting for start-hands.bat');
+    decide('issue', 'Real mouse/keyboard stopped responding - waiting for the app (Easy Apply Copilot icon / start.bat)');
     emit('hands_missing', { midRun: true });
     const t0 = Date.now();
     while (!ok && Date.now() - t0 < 90000 && !S.stopFlag) { await sleep(3000); ok = await handshake(); }
@@ -686,7 +686,7 @@
   const RESUMES = {};                                         // job id -> { ok, filename, b64, coverage..., error } (not saved: PDFs are big)
   function requestResume(meta) {
     const j = S.job; if (!j) return;
-    if (CFG.tailorResume === false) { j.resume = { state: 'off', why: 'custom resume is off in Settings' }; return; }
+    if (CFG.tailorResume !== true) { j.resume = { state: 'off', why: 'custom resume is off (Settings, or no resume uploaded)' }; return; }
     const about = readAbout();
     if (!meta.job_id || !about || about.text.length < 80) { j.resume = { state: 'none', why: !meta.job_id ? 'no job id' : 'no job description found' }; log('resume_skip', j.resume); return; }
     j.resume = { state: 'pending', job_id: meta.job_id, asked: Date.now() };
@@ -1057,6 +1057,7 @@
       if (st.kind === 'REVIEW' || st.kind === 'SINGLE') {
         if (st.kind === 'SINGLE') { const r = await fillPage(); if (r === 'abandon') { await abandon('help timeout'); return finishJob('abandoned'); } }
         if (!CFG.autoSubmit) { await abandon('autoSubmit off'); return finishJob('dry_run'); }
+        const closedBefore = W.closed;                      // the "sent" popup can be closed before submit() returns
         const ok = await submit();
         log('submit', { ok });
         if (ok) {
@@ -1065,7 +1066,7 @@
             const x = findBtn(applyDlg(), ['Dismiss']); if (x) await click(x, 'close sent form');
             for (let i = 0; i < 8; i++) { await sleep(300); const c = findPopup('Save this application'); if (c) { const db = findBtn(c, ['Discard']); if (db) await click(db, 'discard draft'); break; } if (!applyDlg()) break; }
           }
-          const t0 = Date.now(), closed0 = W.closed;
+          const t0 = Date.now(), closed0 = closedBefore;
           while (Date.now() - t0 < 6000 && W.closed === closed0) await sleep(150);
           return finishJob(isApplied(card) || W.closed > closed0 ? 'applied' : 'applied?', W.closed > closed0 ? 'popup closed in ' + W.lastLatency + 'ms' : 'no popup seen');
         }
@@ -1143,7 +1144,7 @@
     await handshake();
     if (CFG.input === 'real' && !S.native) {
       log('hands_missing', { at: 'start' });
-      decide('issue', 'Real mouse/keyboard not running - start start-hands.bat, then press Start');
+      decide('issue', 'Real mouse/keyboard not running - start the app (Easy Apply Copilot icon / start.bat), then press Start');
       emit('hands_missing', { midRun: false });
       S.running = false; window.LEA.__running = false; S.phase = 'idle';
       log('run_end', { applied: 0, reason: 'no hands' }); emit('status', window.LEA.status());
@@ -1298,7 +1299,7 @@
   }
   const saveOverride = (section, value) => emit('save_override', { section, value });
 
-  // ---------- active user (extension/profiles/, chosen in onboard.bat) ----------
+  // ---------- active user (extension/profiles/, chosen on the control panel's Users page) ----------
   function setProfile({ profile, overrides } = {}) {
     if (S.running) return 'busy - stop the run first';
     const ns = profile ? profile.id + ':' : '';
@@ -1314,7 +1315,7 @@
     applyOverrides(profile ? PM.freshOverrides(overrides, profile) : {});
     S.profileLoaded = true; syncLearned();
     log('user', { id: profile ? profile.id : null, name: profile ? profile.name : null });
-    if (!profile) decide('issue', 'No user set up - run onboard.bat, add a user, then reload this tab');
+    if (!profile) decide('issue', 'No user set up - open the control panel > Users, add a user, then reload this tab');
     else decide('page', 'Applying as ' + profile.name);
     emit('status', window.LEA.status());
     return profile ? 'user: ' + profile.name : 'no user';
@@ -1360,7 +1361,7 @@
     base: () => BASE,
     testQuestion: q => { const f = { q, type: 'text', options: [] }; const r = resolve(f); return r ? { ...r, value: expand(r.a, f) } : { similar: similar(q) }; },
   };
-  const pickSettings = () => ({ helper: CFG.helper || 'claude', search: CFG.search, maxJobsPerRun: CFG.maxJobsPerRun, dailyCap: CFG.dailyCap, autoSubmit: CFG.autoSubmit, input: CFG.input, onStuck: CFG.onStuck || 'wait', fillOptional: CFG.fillOptional, desktopAlert: CFG.desktopAlert !== false, pasteOver: CFG.pasteOver, tailorResume: CFG.tailorResume !== false });
+  const pickSettings = () => ({ helper: CFG.helper || 'claude', search: CFG.search, maxJobsPerRun: CFG.maxJobsPerRun, dailyCap: CFG.dailyCap, autoSubmit: CFG.autoSubmit, input: CFG.input, onStuck: CFG.onStuck || 'wait', fillOptional: CFG.fillOptional, desktopAlert: CFG.desktopAlert !== false, pasteOver: CFG.pasteOver, tailorResume: CFG.tailorResume === true });
   document.addEventListener(CHAN + ':ext', async ev => {
     let m; try { m = JSON.parse(ev.detail); } catch (e) { return; }
     let data, error;

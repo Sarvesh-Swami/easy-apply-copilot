@@ -19,8 +19,29 @@ async function loadOV() {
   if (r && r.error) return;
   USER = r && r.profile || null; USERS = r && r.index || null;
   BASE = window.LEA_PROFILE.withProfile(GENERIC, USER);
-  showUser();
+  showUser(); resumeOffer();
 }
+// one-time card for people who used the app before custom resumes existed (and anyone who skipped the Resume step)
+let RS = null;
+async function resumeOffer() {
+  const box = $('resumeOffer'); if (!box) return;
+  const s = (USER && USER.settings) || {};
+  if (!USER || s.tailorResume === true || s.resumeOfferSeen) { box.classList.add('hidden'); return; }
+  RS = await APP.api('/api/resume/status?user=' + encodeURIComponent(USER.id));
+  box.classList.toggle('hidden', !RS || !!RS.error || !!RS.has_base);
+}
+async function tailorHint() {
+  const h = $('tailorHint'); if (!h) return; h.textContent = '';
+  if (!USER) return;
+  const r = await APP.api('/api/resume/status?user=' + encodeURIComponent(USER.id)); if (!r || r.error) return;
+  h.textContent = !r.has_base ? '- no resume uploaded yet' : !r.pdflatex ? '- LaTeX not installed: run Setup' : '';
+}
+$('offerLater').onclick = async () => { $('resumeOffer').classList.add('hidden'); await saveSection('settings', { resumeOfferSeen: true }, true); };
+$('offerSetup').onclick = () => {
+  if (!USER) return;
+  document.querySelector('#tabs button[data-tab=users]').click();
+  if (window.Users && window.Users.openResume) window.Users.openResume(USER.id);
+};
 function showUser() {
   const n = (USERS && USERS.users || []).length;
   $('userName').textContent = USER ? USER.name : 'No user set up';
@@ -95,7 +116,7 @@ $('btnResume').onclick = async () => { const r = await page('resume'); toast(r?.
 $('btnExitHands').onclick = async () => {
   if (lastStatus?.running && !confirm('A run is in progress. Stop it and close the hands?')) return;
   await APP.api('/api/app', { op: 'exit' });            // the app stops the run and closes at once
-  document.body.innerHTML = '<div style="padding:60px;font:16px Segoe UI,system-ui;text-align:center">Easy Apply Copilot is closed.<br><br>Start it again with <b>start.bat</b>. You can close this window.</div>';
+  document.body.innerHTML = '<div style="padding:60px;font:16px Segoe UI,system-ui;text-align:center">Easy Apply Copilot is closed.<br><br>Start it again with the <b>Easy Apply Copilot</b> icon in the project folder (start.bat). You can close this window.</div>';
 };
 function searchUrl() {
   const sc = eff().search || {}, p = new URLSearchParams();
@@ -185,7 +206,7 @@ function fillSettings() {
   $('setMax').value = c.maxJobsPerRun; $('setCap').value = c.dailyCap; $('setStuck').value = c.onStuck || 'wait';
   $('setHelpMin').value = (c.timing.helpTimeout || 0) / 60000; $('setGapMin').value = c.timing.betweenJobs[0] / 1000; $('setGapMax').value = c.timing.betweenJobs[1] / 1000;
   $('setInput').value = c.input || 'real'; $('setSubmit').value = String(c.autoSubmit !== false); $('setPaste').value = c.pasteOver || 90; $('setTries').value = c.maxTries || 2;
-  $('setHelper').value = c.helper || 'claude'; $('setOptional').checked = c.fillOptional !== false; $('setDesktop').checked = c.desktopAlert !== false; $('setTailor').checked = c.tailorResume !== false;
+  $('setHelper').value = c.helper || 'claude'; $('setOptional').checked = c.fillOptional !== false; $('setDesktop').checked = c.desktopAlert !== false; $('setTailor').checked = c.tailorResume === true; tailorHint();
   $('setInclude').value = c.filters.include; $('setExclude').value = c.filters.exclude;
   const sc = c.search || {}; $('srchKw').value = sc.keywords || ''; $('srchLoc').value = sc.location || ''; $('srchSort').value = sc.sort || 'DD'; $('srchPosted').value = sc.posted || ''; $('srchWork').value = sc.workplace || '';
 }
@@ -424,7 +445,7 @@ async function aiLoad() {
   AI = r; $('aiProvider').value = r.provider || ''; $('aiBase').value = r.base || '';
   if (r.model) $('aiModel').innerHTML = `<option value="${esc(r.model)}">${esc(r.model)}</option>`, $('aiModel').disabled = false;
   $('aiKeyState').textContent = r.has_key ? 'Key saved' + (r.model ? ' - model ' + r.model : ' - check it to list the models') : '';
-  if (!r.python) $('aiKeyState').textContent = 'Python environment missing - run resume\\setup.bat first';
+  if (!r.python) $('aiKeyState').textContent = 'Python environment missing - run Setup (the Setup icon in the project folder) first';
   aiShow(); if (r.running) aiPoll();
 }
 $('aiProvider').onchange = () => { $('aiModel').innerHTML = '<option value="">Check the key first</option>'; $('aiModel').disabled = true; $('aiKeyState').textContent = ''; aiShow(); };

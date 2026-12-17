@@ -1,21 +1,23 @@
 # Keyword extraction
 
-Step 1 of tailoring the resume per job: find the skills a job asks for. (Next steps, later: compare with
-the resume, update the LaTeX, build the PDF, upload it.)
+Finds the skills a job asks for. While applying, the app does this by itself with the dictionary
+(`data/skills.json`) - nothing here needs to be run for that. The research tools below build and check that
+dictionary; install them with **Setup** (step 5, "keyword research tools", 2-3 GB) and run them from a command
+window in the project folder.
 
 ## Flow
 
-1. **Collect** - `keywords\collect.bat` (stand-alone, separate from the control panel). It opens Chrome with
+1. **Collect** - `.venv\Scripts\python keywords\collector\collect.py` (stand-alone, separate from the control panel). It opens Chrome with
    its own profile (`keywords\.chrome-profile` - log in to LinkedIn there once), opens your job search, and for
    each job clicks it, expands "About the job" and saves `keywords/jobs/<job id>.json`. Nothing is applied to,
    and a job that is already saved is skipped. Options: `--max 30`, `--query "..."`, `--location India`,
    `--url <search url>`, `--all` (also titles outside your filter).
-2. **Extract** - `keywords\extract.bat` (first time: `keywords\setup.bat`, which also downloads the models). Fills the `extraction` part of
-   every new job file.
+2. **Extract** - `.venv\Scripts\python keywords\extractor\run.py` (options: `--all`, `--job <id>`, `--no-model`,
+   `--cpu`, `--skills`). Fills the `extraction` part of every new job file.
 3. **Review** - Claude checks each job's keywords against its description, fixes them, writes
    `review.final_keywords`, sets `review.status` to `verified`, and improves `data/skills.json` /
    `data/ignore.json` so the same mistake does not happen again.
-4. **Measure** - `keywords\.venv\Scripts\python keywords\tests\evaluate.py` shows precision and recall on the
+4. **Measure** - `.venv\Scripts\python keywords\tests\evaluate.py` shows precision and recall on the
    verified jobs.
 
 ## Files

@@ -23,9 +23,12 @@ node_modules/
 .DS_Store
 Thumbs.db
 desktop.ini
+# shortcuts made by setup.bat (they hold this PC's folder path)
+*.lnk
+.folder-icon.ico
 
 # --- personal data (never commit) ---
-# Each person's profile, answers and rules (made by onboard.bat)
+# Each person's profile, answers and rules (made on the control panel's Users page)
 extension/profiles/
 # Answers typed during runs, waiting to be added to the knowledge bank
 kb/update_question_bank.md

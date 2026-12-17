@@ -40,7 +40,7 @@
       <div class="logo"><svg><use href="#i-briefcase"/></svg></div>
       <div><div class="brand-name">Easy Apply</div><div class="brand-sub">Copilot <span id="ver"></span></div></div>
     </div>
-    <div id="userBox" class="userbox" title="The person this copilot applies as. Add or switch users with onboard.bat in the project folder.">
+    <div id="userBox" class="userbox" title="The person this copilot applies as. Add or switch users on the Users page.">
       <svg><use href="#i-user"/></svg><div><div id="userName" class="user-name">...</div><div id="userSub" class="user-sub"></div></div>
     </div>
     <nav id="tabs" class="nav">
@@ -73,6 +73,17 @@
         <button id="btnStart" class="btn primary"><svg><use href="#i-play"/></svg>Start run</button>
       </div>
     </header>
+
+    <section id="resumeOffer" class="offer hidden">
+      <div class="offer-icon"><svg><use href="#i-book"/></svg></div>
+      <div class="offer-body">
+        <div class="offer-head">New: a custom resume for every job</div>
+        <div class="muted">Before each application the app can build a copy of your resume that shows that job's skills, and upload it
+          as <i>Your_Name_Resume_Company.pdf</i>. Your answers and settings stay as they are - it only needs your resume as a LaTeX (.tex) file.</div>
+        <div class="offer-row"><button id="offerSetup" class="btn primary">Set it up</button><button id="offerLater" class="btn ghost">Not now</button>
+          <span class="muted xs">You can turn it on later in Settings or Users &gt; Edit &gt; Resume.</span></div>
+      </div>
+    </section>
 
     <section id="stuck" class="stuck hidden">
       <div class="stuck-icon"><svg><use href="#i-alert"/></svg></div>
@@ -161,7 +172,7 @@
           <div class="toggles">
             <label class="toggle"><input id="setOptional" type="checkbox"><span class="track"></span><span>Fill optional questions too (ask if unknown)</span></label>
             <label class="toggle"><input id="setDesktop" type="checkbox"><span class="track"></span><span>Desktop popup + beep from the hands when stuck</span></label>
-            <label class="toggle"><input id="setTailor" type="checkbox"><span class="track"></span><span>Custom resume for every job (built from resume\base\&lt;you&gt;.tex, uploaded on the Resume step)</span></label>
+            <label class="toggle"><input id="setTailor" type="checkbox"><span class="track"></span><span>Custom resume for every job (built from the resume .tex uploaded in Users &gt; Edit &gt; Resume) <span id="tailorHint" class="muted"></span></span></label>
           </div>
         </div>
         <div class="card">

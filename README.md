@@ -15,12 +15,15 @@ extension/      the "brain" - runs inside the LinkedIn tab (Chrome extension, or
   panel.html/js, users.js, panel-host.js   the control panel (served by the app)
   manifest.json   load this folder as an unpacked extension
 hands/hands.ps1 the app: "hands" - moves your real mouse / types with your real keyboard
-kb/             build_config.py (generic rules), tests, update_question_bank.md (answers to process)
-keywords/       saves job descriptions and finds their keywords (dictionary + optional JobBERT models)
-resume/         custom resume per job: setup.bat, tailor/ (the service), users/<id>/ (your resume, never committed)
+kb/             build_config.py (generic rules), rules.json (rules added by Update with AI), ai_update.py,
+                update_question_bank.md (answers to process, never committed)
+keywords/       finds the keywords of a job (dictionary; optional JobBERT research tools)
+resume/         custom resume per job: tailor/ (the service), users/<id>/ (your resume, never committed)
 applied/        one folder per job applied to: job.json + the resume that was sent (never committed)
+assets/         the two icons + shortcuts.ps1 (made by setup.bat)
 logs/           hands.log (from hands.ps1)
-start.bat (the one file to run) / start-hands-dryrun.bat
+setup.bat       one-time setup / update / repair  ->  makes the "Setup" shortcut
+start.bat       starts the app                    ->  makes the "Easy Apply Copilot" shortcut
 ```
 
 ## How it works
@@ -41,16 +44,25 @@ start.bat (the one file to run) / start-hands-dryrun.bat
    brain waits (up to 2 min) for `LEA.answer(...)`. Claude watches for this and answers. If nobody
    answers, the application is discarded, the question is queued (`lea_queue`) and the run moves on.
 
-## Start it: one file (v0.6.0)
+## Setup and start: two icons
 
-1. **Load the extension** (once): Chrome -> `chrome://extensions` -> Developer mode -> Load unpacked ->
+1. **Run `setup.bat` once** (on a new PC, after `git pull`, or to repair). It
+   - makes the app's Python environment (`.venv`),
+   - installs **MiKTeX** for custom resumes if it is missing (asks first) and lets it fetch LaTeX packages by itself,
+   - test-builds a page, moves files from older versions to the current layout and rebuilds the rules,
+   - optionally installs the keyword research tools (PyTorch + models, 2-3 GB - not needed for applying),
+   - makes two shortcuts with icons in the project folder - **Setup** and **Easy Apply Copilot** (and one on the
+     Desktop if you want) - and hides `setup.bat`/`start.bat`, so the folder shows the two icons.
+   Windows cannot give a `.bat` its own icon, which is why the shortcuts exist. Moved the folder? The shortcuts
+   still point at the old place: turn on Explorer > View > Hidden items and run `setup.bat` again.
+2. **Load the extension** (once): Chrome -> `chrome://extensions` -> Developer mode -> Load unpacked ->
    pick the `extension` folder. After updates press the reload icon on its card.
-2. **Double-click `start.bat`.** It opens the **control panel** (its own Chrome window) and starts the real
-   mouse/keyboard and the island. Running it again just reopens the panel (or press **Ctrl+Alt+P**).
-3. **Open or reload a LinkedIn jobs tab.** The panel shows "LinkedIn tab ready - <user>".
-4. Press **Start run** in the panel.
+3. **Double-click Easy Apply Copilot** (`start.bat`). It opens the **control panel** (its own Chrome window) and
+   starts the real mouse/keyboard and the island. Running it again just reopens the panel (or press **Ctrl+Alt+P**).
+   If setup was never run on this PC it offers to run it first.
+4. **Open or reload a LinkedIn jobs tab.** The panel shows "LinkedIn tab ready - <user>". Press **Start run**.
 
-`start-hands-dryrun.bat` does the same but the mouse only moves - it never clicks or types.
+Dry run (the mouse moves but never clicks or types): `start.bat -DryRun` from a command window.
 **Exit** in the panel (or Ctrl+Alt+Q) closes everything.
 
 ### How the pieces talk
@@ -74,7 +86,7 @@ LinkedIn tab (brain.js)  --tab title-->  hands: real mouse and keyboard
 
 ### The control panel
 
-- **Users**: every person, who is **Active**, New user / Edit (7-step wizard with **Same as <user>** boxes),
+- **Users**: every person, who is **Active**, New user / Edit (8-step wizard with **Same as <user>** boxes),
   Apply as this user, Delete.
 - **Run**: Start / Stop / Resume, jobs for this run, stuck mode, real vs in-page input, submit vs dry run;
   live status, decisions and recent jobs.
@@ -104,7 +116,7 @@ top-left corner.
 Each person has their own profile: contact details, salary, links, written answers, answer rules
 (for example "answer Yes to experience questions") and job search. Manage them on the **Users** page.
 
-- New users get an 8-step wizard. Every field has a **Same as <user>** box; general answers (answer rules,
+- New users get an 8-step wizard; the last step is the optional custom resume. Every field has a **Same as <user>** box; general answers (answer rules,
   search settings) start ticked, so only personal details need typing.
 - **Apply as this user** picks who runs apply as. Sign Chrome in to that person's LinkedIn account and
   reload the LinkedIn tab.
@@ -118,10 +130,18 @@ Each person has their own profile: contact details, salary, links, written answe
 ### Setting it up on another PC
 
 1. `git clone` the repo, then load the `extension` folder in `chrome://extensions` (Developer mode -> Load unpacked).
-2. Optional, for a custom resume per job: run `resume\setup.bat` once (Python env + MiKTeX + a test build).
-3. Double-click `start.bat`. The panel opens on **Users** - add yourself; on the **Resume** step upload your
-   resume `.tex` and choose "Custom resume for every job".
+2. Run `setup.bat` once (see above).
+3. Double-click **Easy Apply Copilot**. The panel opens on **Users** - add yourself; on the **Resume** step upload
+   your resume `.tex` and choose "Custom resume for every job".
 4. Open a LinkedIn jobs tab and press **Start run**.
+
+### Updating from an older version
+
+`git pull`, then run **Setup** once. Your users, answers and settings stay as they are. Custom resume stays
+**off** for anyone who has not uploaded a resume; the control panel shows them a one-time card "New: a custom
+resume for every job" with **Set it up** (opens just the Resume step) or **Not now** (it can be turned on later in
+Settings or Users > Edit > Resume). Setup also moves resume files from the old layout into `resume\users\<id>\`
+and offers to delete the old `keywords\.venv`.
 
 ## Stop, resume, exit (v0.4.0)
 

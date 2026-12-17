@@ -1,5 +1,5 @@
 // Easy Apply Copilot - combines the generic config (config.js) with one person's profile
-// (extension/profiles/<id>.json, written by onboard.bat). Used by the brain and the control panel.
+// (extension/profiles/<id>.json, written by the app's Users page). Used by the brain and the control panel.
 (() => {
   const clone = o => JSON.parse(JSON.stringify(o));
   const SUB = ['address', 'links', 'dob', 'policy'];

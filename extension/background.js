@@ -105,7 +105,7 @@ function onPageEvent(msg, sender) {
 async function openPanel() {
   const a = await appInfo(true);
   if (a) { try { await appFetch('/api/state?since=999999999'); await chrome.windows.create({ url: `http://localhost:${a.port}/`, type: 'popup', width: 1080, height: 900 }); return; } catch (e) { } }
-  chrome.notifications.create('lea-app', { type: 'basic', iconUrl: 'icon128.png', priority: 1, title: 'Easy Apply Copilot is not running', message: 'Double-click start.bat in the project folder - it opens the control panel.' });
+  chrome.notifications.create('lea-app', { type: 'basic', iconUrl: 'icon128.png', priority: 1, title: 'Easy Apply Copilot is not running', message: 'Double-click the Easy Apply Copilot icon in the project folder (start.bat) - it opens the control panel.' });
 }
 chrome.action.onClicked.addListener(openPanel);
 chrome.notifications.onClicked.addListener(openPanel);

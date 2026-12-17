@@ -6,10 +6,9 @@ from the job's keywords, and the summary and bullets are only swapped for wordin
 
 ## Set it up (each person, once)
 
-1. **Run `resume\setup.bat`.** It makes the Python environment (`keywords\.venv`, only `pdfplumber` is needed
-   for this feature), offers to install **MiKTeX** (LaTeX) with winget, and test-builds a page. After installing
-   MiKTeX, open *MiKTeX Console > Settings* and choose **Always install missing packages on-the-fly**, then run
-   `setup.bat` again in a new window.
+1. **Run Setup** (`setup.bat` in the project folder, or its Setup icon). It makes the Python environment
+   (`.venv`), installs **MiKTeX** (LaTeX) if missing, lets MiKTeX fetch missing packages by itself, and
+   test-builds a page.
 2. **Start the app** (`start.bat`) and open **Users**. Add yourself (or *Edit*), go to the **Resume** step:
    - upload your resume as a **.tex** file (in Overleaf: open the main .tex and press its download button),
    - choose **Custom resume for every job: Yes**, and save.
@@ -65,11 +64,11 @@ copilot sends your usual LinkedIn resume and notes why in the run log.
 ## By hand
 
 ```
-resume\tailor.bat --job 4493870705              one saved job (keywords\jobs\<id>.json)
-resume\tailor.bat --all                         every checked job without a resume yet
-resume\tailor.bat --all --redo --user <id>      rebuild everything for one user
-python resume\tailor\mark.py --user <id>        re-mark users\<id>\original.tex
-python resume\tailor\check_setup.py             is this PC ready?
+.venv\Scripts\python resume\tailor\run.py --job 4493870705           one saved job (keywords\jobs\<id>.json)
+.venv\Scripts\python resume\tailor\run.py --all                      every checked job without a resume yet
+.venv\Scripts\python resume\tailor\run.py --all --redo --user <id>   rebuild everything for one user
+.venv\Scripts\python resume\tailor\mark.py --user <id>          re-mark users\<id>\original.tex
+.venv\Scripts\python resume\tailor\check_setup.py               is this PC ready?
 ```
 
 ## Tests (need `users\<id>\tracks\`)

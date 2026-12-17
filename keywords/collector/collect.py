@@ -129,7 +129,7 @@ def main():
     except KeyboardInterrupt:
         print("\nStopped.")
     finally:
-        print(f"\n{saved} new job descriptions saved. Next: extract.bat")
+        print(f"\n{saved} new job descriptions saved. Next: .venv\\Scripts\\python keywords\\extractor\\run.py")
         li.close()
 
 

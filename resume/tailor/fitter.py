@@ -50,7 +50,7 @@ def pdf_text(pdf):
         return "\n".join(" ".join(w["text"] for w in p.extract_words(x_tolerance=1.5)) for p in doc.pages)
 
 
-def compile_tex(tex, folder, name="resume"):
+def compile_tex(tex, folder, name="resume", timeout=90):
     os.makedirs(folder, exist_ok=True)
     path = os.path.join(folder, name + ".tex")
     with open(path, "w", encoding="utf-8") as f:
@@ -59,14 +59,14 @@ def compile_tex(tex, folder, name="resume"):
         cmd = [PDFLATEX, "-interaction=nonstopmode", "-halt-on-error"]
         if "miktex" in PDFLATEX.lower():
             cmd.append("--enable-installer")       # MiKTeX: fetch a missing package without a (hidden) "install?" dialog
-        r = subprocess.run(cmd + [name + ".tex"], cwd=folder, capture_output=True, text=True, timeout=90,
+        r = subprocess.run(cmd + [name + ".tex"], cwd=folder, capture_output=True, text=True, timeout=timeout,
                            stdin=subprocess.DEVNULL)
     except FileNotFoundError:
         raise BuildError("pdflatex was not found. Install MiKTeX (https://miktex.org) or TeX Live and run again.")
     except subprocess.TimeoutExpired:
-        raise BuildError("pdflatex did not finish in 90 s - MiKTeX is probably waiting on a dialog (package install or "
-                         "update). Run resume\\tailor.bat --job <id> once in a window, or set MiKTeX Console > Settings > "
-                         "'Always install missing packages'.")
+        raise BuildError("pdflatex did not finish in %d s - MiKTeX is probably installing packages or waiting on a "
+                         "dialog. Run setup.bat once (it test-builds a page with time to spare), or set MiKTeX Console > "
+                         "Settings > 'Always install missing packages'." % timeout)
     pdf = os.path.join(folder, name + ".pdf")
     if r.returncode != 0 or not os.path.exists(pdf):
         log = (r.stdout or "")[-1500:]
