@@ -129,6 +129,24 @@ Each person has their own profile: contact details, salary, links, written answe
 - **Resume:** Ctrl+Alt+R, the island's Resume button, or "Resume (N left)" in the panel. It continues the stopped run with the jobs that were left.
 - **Exit hands:** Ctrl+Alt+Q, the island's Exit button, or "Exit hands" in the panel. It closes the hands process cleanly.
 
+## Overnight mode (unattended)
+
+Turn it on per user in `extension/profiles/<id>.json` -> `settings`:
+
+```
+"unattended": true,          // never waits longer than unattendedWaitMs, even on hold
+"unattendedWaitMs": 60000,   // stuck question: wait 1 min, then save it to the queue and skip the job
+"perSearch": 10,             // after 10 applications, open the next keyword's search
+"keywordRotation": ["AI Engineer", "LLM Engineer", ...],
+"locationRotation": ["Delhi, India", "Gurugram, Haryana, India", "Noida, Uttar Pradesh, India"],
+                             // every keyword is searched in every location (keyword x location)
+"idleWaitMin": 30,           // every keyword exhausted with nothing applied: wait, then start the list again
+"dailyCap": 80               // the only thing that ends the run
+```
+
+It also moves on when a search runs out of results (after paging through them), reloads the search after
+an error (at most 6 times an hour), and keeps going until the daily cap or Ctrl+Alt+S.
+
 ## Who answers when stuck (Settings -> "Who answers")
 
 - **Claude** (default): the popup copies a message for Claude, which holds the run until it is answered.

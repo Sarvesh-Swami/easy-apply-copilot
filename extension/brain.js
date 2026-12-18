@@ -281,6 +281,9 @@
     if (typeof a === 'string' && a.startsWith('@F:')) {
       const v = a.slice(3).split('.').reduce((o, k) => o?.[k], F);
       if (v === undefined || v === null) return '';
+      // a yearly CTC asked "in LPA" / "in lakhs": 1200000 -> 12, 650000 -> 6.5
+      if (/^(current|expected)_ctc$/.test(a.slice(3)) && /\b(lpa|lakhs?|lacs?|lac)\b/i.test((f && f.q) || '') && +v >= 10000)
+        return String(Math.round(+v / 1000) / 100);
       return typeof v === 'string' && v.startsWith('@') && !v.startsWith('@F:') && depth < 4 ? expand(v, f, depth + 1) : String(v);
     }
     if (a === '@SUMMARY') return F.summary;
@@ -638,9 +641,11 @@
     Bridge.orig = origTitle;
     const keepHelp = setInterval(() => { if (Bridge.busy) return; ht = helpTitle(); if (document.title !== ht) document.title = ht; }, 300);
     document.title = ht;
-    const until = CFG.timing.helpTimeout > 0 ? Date.now() + CFG.timing.helpTimeout : Infinity;
+    // Unattended (overnight) mode: wait at most unattendedWaitMs, even if the question was put on hold.
+    const capMs = CFG.unattended ? (CFG.unattendedWaitMs || 60000) : 0;
+    const until = capMs ? Date.now() + capMs : CFG.timing.helpTimeout > 0 ? Date.now() + CFG.timing.helpTimeout : Infinity;
     try {
-      while ((Date.now() < until || (S.pending && S.pending.hold)) && !S.stopFlag) {
+      while ((Date.now() < until || (!capMs && S.pending && S.pending.hold)) && !S.stopFlag) {
         if (S.pending && S.pending.answer !== undefined) {
           const a = S.pending.answer; packet.by = S.pending.by; S.pending = null; emit('help_done', { id: packet.id });
           if (a === '__SKIP__') { log('help_skip_job', { q: packet.q }); S.queue.push({ q: packet.q || packet.text, kind: packet.kind, type: packet.type, options: packet.options, job: J().key, title: J().title, company: J().company, t: new Date().toISOString() }); persist(); return undefined; }
@@ -1112,13 +1117,41 @@
   const onJobList = () => /\/jobs\/(search|search-results|collections)/.test(location.pathname) && listCards().length > 0;
   function searchUrl() {
     const sc = CFG.search || {}, p = new URLSearchParams();
-    p.set('keywords', sc.keywords || 'AI Engineer');
-    if (sc.location) p.set('location', sc.location);
+    p.set('keywords', currentKeyword());
+    const loc = currentLocation(); if (loc) p.set('location', loc);
     p.set('f_AL', 'true');                                   // Easy Apply only
     if (sc.sort) p.set('sortBy', sc.sort);
     if (sc.posted) p.set('f_TPR', sc.posted);
     if (sc.workplace) p.set('f_WT', sc.workplace);
     return 'https://www.linkedin.com/jobs/search/?' + p.toString();
+  }
+  // ---------- search rotation (unattended mode): every keyword x every location ----------
+  const listOf = (v, d) => { const l = (v || []).map(x => String(x).trim()).filter(Boolean); return l.length ? l : [d]; };
+  const kwList = () => listOf(CFG.keywordRotation, (CFG.search && CFG.search.keywords) || 'AI Engineer');
+  const locList = () => listOf(CFG.locationRotation, (CFG.search && CFG.search.location) || '');
+  const combos = () => { const out = []; for (const kw of kwList()) for (const loc of locList()) out.push({ kw, loc }); return out; };
+  const rotState = () => LS.get('rot', { i: 0, cycleApplied: 0 });
+  const curCombo = () => { const c = combos(); return c[rotState().i % c.length]; };
+  function currentKeyword() { return CFG.unattended ? curCombo().kw : ((CFG.search && CFG.search.keywords) || 'AI Engineer'); }
+  function currentLocation() { return CFG.unattended ? curCombo().loc : ((CFG.search && CFG.search.location) || ''); }
+  const searchName = c => c.loc ? `${c.kw} in ${c.loc}` : c.kw;
+  // move to the next keyword/location search (the page reloads and the run continues there by itself)
+  async function nextSearch(opts, appliedHere, why) {
+    const l = combos(), st = rotState();
+    st.cycleApplied = (st.cycleApplied || 0) + appliedHere;
+    st.i = (st.i + 1) % l.length;
+    if (st.i === 0) {                                          // went through every search once
+      if (!st.cycleApplied) {
+        const mins = CFG.idleWaitMin || 30;
+        log('rotation_idle', { mins }); decide('page', `All ${l.length} searches done, nothing new - waiting ${mins} min`);
+        const t0 = Date.now(); while (Date.now() - t0 < mins * 60000 && !S.stopFlag) await sleep(1000);
+        if (S.stopFlag) { LS.set('rot', st); return; }
+      }
+      st.cycleApplied = 0;
+    }
+    LS.set('rot', st);
+    log('rotation_next', { why, next: searchName(l[st.i]) });
+    openSearch({ ...opts }, `${why} - next search "${searchName(l[st.i])}"`);
   }
   function openSearch(opts, why) {
     LS.set('pendingRun', { opts, at: Date.now(), user: CFG.user && CFG.user.id }, true);
@@ -1150,6 +1183,10 @@
       return 0;
     }
     let done = 0, emptyPages = 0;
+    const unattended = !!CFG.unattended;
+    const perSearch = unattended ? (CFG.perSearch || max) : Infinity;   // unattended: N per keyword, then the next keyword
+    const limit = unattended ? Infinity : max;                           // unattended: only the daily cap ends the night
+    if (unattended) log('unattended', { keyword: currentKeyword(), location: currentLocation(), perSearch, dailyCap: CFG.dailyCap });
     try {
       if (S.paused && applyDlg()) {                         // stopped mid-application: carry on from the same page
         const p = S.paused; S.paused = null; S.runTried.add(p.key);
@@ -1159,7 +1196,7 @@
         if (/^applied/.test(res)) { done++; S.runDone = done; }
       }
       S.paused = null;
-      while (!S.stopFlag && done < max) {
+      while (!S.stopFlag && done < limit) {
         const today = new Date().toISOString().slice(0, 10);
         if (S.day.date === today && S.day.count >= CFG.dailyCap) { log('daily_cap', { cap: CFG.dailyCap }); break; }
         await handlePopups();
@@ -1169,16 +1206,29 @@
         }
         let card = nextCard();
         for (let k = 0; k < 6 && !card; k++) { if (!(await loadMoreCards())) break; card = nextCard(); }
-        if (!card) { if (++emptyPages > 3 || !(await nextListPage())) { log('no_more_jobs'); break; } continue; }
+        if (!card) {
+          if (++emptyPages > 3 || !(await nextListPage())) {
+            log('no_more_jobs');
+            if (unattended && !S.stopFlag) await nextSearch(opts, done, `No more jobs for "${searchName(curCombo())}"`);
+            break;
+          }
+          continue;
+        }
         emptyPages = 0;
         const res = await applyJob(card);
         if (/^applied/.test(res)) { done++; S.runDone = done; }
+        if (unattended && done >= perSearch && !S.stopFlag) { await nextSearch(opts, done, `${done} applied for "${searchName(curCombo())}"`); break; }
         if (res === 'passed') { await sleep(rnd(300, 800)); continue; }   // read and passed - straight to the next job
         if (S.native) Bridge.send({ op: 'note' }, (() => { const t0 = Date.now(); return () => Date.now() - t0 > 350; })(), 1000);
-        if (!S.stopFlag && done < max) { const w = rnd(...CFG.timing.betweenJobs); log('wait', { secs: Math.round(w / 1000) }); const t0 = Date.now(); while (Date.now() - t0 < w && !S.stopFlag) await sleep(500); }
+        if (!S.stopFlag && done < limit) { const w = rnd(...CFG.timing.betweenJobs); log('wait', { secs: Math.round(w / 1000) }); const t0 = Date.now(); while (Date.now() - t0 < w && !S.stopFlag) await sleep(500); }
       }
     } catch (e) {
       log('crash', { msg: String(e && e.message || e), stack: String(e && e.stack || '').slice(0, 400) });
+      if (CFG.unattended && !S.stopFlag) {                     // overnight: reload the search and carry on (at most 6 times per hour)
+        const recent = LS.get('crashes', []).filter(t => Date.now() - t < 3600000);
+        if (recent.length < 6) { LS.set('crashes', [...recent, Date.now()]); try { await abandon('error'); } catch (e2) { } openSearch({ ...opts }, 'Recovering after an error'); }
+        else decide('issue', 'Too many errors in the last hour - stopped');
+      }
     } finally {
       S.running = false; window.LEA.__running = false; S.phase = 'idle';
       S.lastRun = (S.stopFlag && done < max) ? { opts: { ...opts }, remaining: max - done, at: Date.now() } : null;
@@ -1371,7 +1421,7 @@
   // ---------- public API ----------
   window.LEA = {
     __running: false, version: VERSION, S,
-    start(opts) { if (S.running) return 'already running'; if (!CFG.user) return 'No user is set up. Run onboard.bat, add a user (or pick one) with "Apply as this user", then reload this LinkedIn tab.'; run(opts); setTimeout(() => emit('status', window.LEA.status()), 50); return 'started'; },
+    start(opts) { if (S.running) return 'already running'; if (!CFG.user) { emit('need_profile', {}); return 'Your profile was not loaded yet - fetching it now. Press Start again in 2 seconds. If this keeps showing, run onboard.bat and pick "Apply as this user", then reload this LinkedIn tab.'; } run(opts); setTimeout(() => emit('status', window.LEA.status()), 50); return 'started'; },
     stop() { S.stopFlag = true; emit('status', { ...window.LEA.status(), stopping: true }); return 'stopping'; },
     status() {
       return { user: CFG.user, lastRun: S.lastRun && { remaining: S.lastRun.remaining }, records: S.records.length, running: S.running, native: S.native, phase: S.phase, job: S.job && { title: S.job.title, company: S.job.company, stats: S.job.stats }, pending: S.pending && { hold: !!S.pending.hold, kind: S.pending.kind, q: S.pending.q, type: S.pending.type, options: S.pending.options, error: S.pending.error, text: S.pending.text }, seq: S.seq, today: S.day, queue: S.queue.length };
@@ -1413,6 +1463,7 @@
     log('resume_pending', { max: pr.opts && pr.opts.max });
     await sleep(600);
     if (await waitForJobList(20000)) window.LEA.start(pr.opts || {});
+    else if (CFG.unattended && /\/jobs\/search/.test(location.pathname)) await nextSearch(pr.opts || {}, 0, `No Easy Apply jobs for "${searchName(curCombo())}"`);
     else { log('open_search_failed', { path: location.pathname }); decide('issue', 'Job search did not load - start again from the panel'); }
   })();
   return 'LEA ' + VERSION + ' loaded';
