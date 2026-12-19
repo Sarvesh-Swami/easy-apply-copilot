@@ -719,9 +719,28 @@
     uploadResume.why = res.why || '';
     return res.ok;
   }
+  // LinkedIn's new resume step has no file field until "Upload resume" is pressed; it then makes one and opens the
+  // Windows file picker. Press the button in-page while catching that field, so the picker never opens.
+  async function catchFileInput(d) {
+    const btn = [...d.querySelectorAll('button, label, [role=button]')].find(b => /upload( a)? (resume|cv)|^upload$/i.test((txt(b) || b.getAttribute('aria-label') || '').trim()));
+    if (!btn) return null;
+    let caught = null;
+    const P = HTMLInputElement.prototype, oClick = P.click, oPick = P.showPicker;
+    const grab = el => el && el.tagName === 'INPUT' && el.type === 'file';
+    P.click = function () { if (grab(this)) { caught = this; return; } return oClick.apply(this, arguments); };
+    if (oPick) P.showPicker = function () { if (grab(this)) { caught = this; return; } return oPick.apply(this, arguments); };
+    const onClick = e => { if (grab(e.target)) { caught = e.target; e.preventDefault(); } };
+    document.addEventListener('click', onClick, true);
+    try {
+      btn.click();
+      for (let i = 0; i < 15 && !caught; i++) { await sleep(100); caught = caught || resumeFileInput(applyDlg() || d) || document.querySelector('input[type=file]'); }
+    } finally { P.click = oClick; if (oPick) P.showPicker = oPick; document.removeEventListener('click', onClick, true); }
+    log('resume_upload_field', { found: !!caught, via: txt(btn).slice(0, 30), attached: !!(caught && caught.isConnected) });
+    return caught;
+  }
   async function uploadResumeCore(d, r) {
-    const inp = resumeFileInput(d);
-    if (!inp) { log('resume_upload', { ok: false, why: 'no upload field on this page' }); return { ok: false, why: 'no upload field on this page' }; }
+    const inp = resumeFileInput(d) || await catchFileInput(d);
+    if (!inp) { log('resume_upload', { ok: false, why: 'no upload field on this page' }); return { ok: false, why: 'no upload field on this page (no "Upload resume" button found)' }; }
     const bin = atob(r.b64), bytes = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
     const dt = new DataTransfer();

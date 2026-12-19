@@ -425,6 +425,7 @@ function Handle($ctx) {
                     SLog ("resume upload for job $([string]$data['job_id']): " + $(if ($data['ok']) { 'OK - ' + [string]$data['file'] } else { 'FAILED - ' + [string]$data['why'] + ' | file inputs: ' + (@($data['inputs']) -join ', ') + ' | resumes listed: ' + (@($data['radios']) -join ', ') }))
                     if (-not $data['ok'] -and $data['html']) { try { [System.IO.File]::WriteAllText((Join-Path (Split-Path $LogFile) ('resume-upload-' + [string]$data['job_id'] + '.html')), [string]$data['html'], $Utf8) } catch {} }
                 }
+                elseif ($type -eq 'decision') { try { SLog ('decision [' + [string]$data['k'] + '] ' + [string]$data['t']) } catch {}; Add-Event $type $data }
                 elseif ($type -eq 'tailor_request') { try { Start-Tailor $data } catch { SLog ('resume start failed: ' + $_.Exception.Message) } }
                 elseif ($type -eq 'job_applied') { try { Save-Applied $data } catch { SLog ('saving applied job failed: ' + $_.Exception.Message) }; Add-Event $type $data }
                 else {
