@@ -281,7 +281,8 @@
     if (typeof a === 'string' && a.startsWith('@F:')) {
       const v = a.slice(3).split('.').reduce((o, k) => o?.[k], F);
       if (v === undefined || v === null) return '';
-      return typeof v === 'string' && v.startsWith('@') && !v.startsWith('@F:') && depth < 4 ? expand(v, f, depth + 1) : String(v);
+      if (typeof v === 'string' && v.startsWith('@') && !v.startsWith('@F:') && depth < 4) return expand(v, f, depth + 1);
+      return MONEY[a.slice(3)] && f && f.q ? money(a.slice(3), v, f) : String(v);
     }
     if (a === '@SUMMARY') return F.summary;
     if (a === '@PROJECT') return F.project;
@@ -297,14 +298,34 @@
     }
     return a;
   }
+  // ---------- salary amounts: the profile holds yearly rupees (current_ctc, expected_ctc) and monthly expected pay;
+  // a question may want lakhs (LPA), crores, thousands, or a monthly figure - convert to what it asks for
+  const MONEY = { current_ctc: 'year', expected_ctc: 'year', expected_monthly: 'month' };
+  function moneyUnit(f) {
+    const q = ((f.q || '') + ' ' + (f.placeholder || '')).toLowerCase(), all = q + ' ' + (f.options || []).join(' ').toLowerCase();
+    const per = /per month|monthly|\/\s*month|\bp\.?m\.?\b|a month|in a month|per mon\b/.test(q) ? 'month' : /per annum|annual|yearly|\bp\.?a\.?\b|\blpa\b|per year|a year|\bctc\b/.test(q) ? 'year' : '';
+    const unit = /crore|\bcr\b/.test(all) ? 1e7 : /\blpa\b|lakh|\blacs?\b|l\.p\.a|\d\s*l\b/.test(all) ? 1e5 : /thousand|\(k\)|\bin k\b|'000|\d\s*k\b/.test(all) ? 1e3 : 1;
+    return { per, unit };
+  }
+  function money(key, v, f) {
+    const n = parseFloat(String(v).replace(/[,\s₹]/g, '')); if (isNaN(n) || n <= 0) return String(v);
+    const { per, unit } = moneyUnit(f), base = MONEY[key];
+    let amount = base === 'month' ? (per === 'year' ? n * 12 : n) : (per === 'month' ? n / 12 : n);
+    amount = amount / unit;
+    const out = unit === 1 ? String(Math.round(amount)) : String(Math.round(amount * 100) / 100);
+    if (out !== String(v) && S.job) (S.job.money = S.job.money || []).push({ q: (f.q || '').slice(0, 80), from: String(v), to: out, unit: unit === 1e5 ? 'lakh' : unit === 1e7 ? 'crore' : unit === 1e3 ? 'thousand' : 'rupees', per: per || base });
+    return out;
+  }
   function pickRange(opts, a) {
-    const n = parseFloat(a); if (isNaN(n)) return -1; let best = -1, bestW = Infinity, bestLo = -1;
-    opts.forEach((t, i) => {
+    const n = parseFloat(String(a).replace(/[,\s₹]/g, '')); if (isNaN(n)) return -1; let best = -1, bestW = Infinity, bestLo = -1;
+    opts.forEach((t0, i) => {
       let m, lo, hi;
+      // "₹5,00,000 - ₹10,00,000" / "3 LPA - 5 LPA" / "Below 3 Lakhs": drop currency + unit words, keep the numbers
+      const t = String(t0).replace(/(\d),(?=\d)/g, '$1').replace(/₹|rs\.?|inr|lpa|lakhs?|lacs?|l\.p\.a\.?|per annum|p\.a\.?|ctc|years?|yrs?|months?|days?/gi, ' ').replace(/\s+/g, ' ').trim();
       if (/serv(ing|icing)/i.test(t)) return;                                  // "currently serving notice..." is a status, not a range
       if ((m = t.match(/(\d+(?:\.\d+)?)\s*(?:-|–|to)\s*(\d+(?:\.\d+)?)/i))) { lo = +m[1]; hi = +m[2]; }
-      else if ((m = t.match(/(\d+)\s*\+|more than (\d+)|(\d+) or more|above (\d+)|over (\d+)/i))) { lo = +(m[1] || m[2] || m[3] || m[4] || m[5]); hi = 1e9; }
-      else if ((m = t.match(/less than (\d+)|under (\d+)|<\s*(\d+)|within (\d+)|up to (\d+)|upto (\d+)/i))) { lo = 0; hi = +(m[1] || m[2] || m[3] || m[4] || m[5] || m[6]); }
+      else if ((m = t.match(/(\d+(?:\.\d+)?)\s*\+|more than (\d+(?:\.\d+)?)|(\d+(?:\.\d+)?) or more|(?:above|over|greater than) (\d+(?:\.\d+)?)/i))) { lo = +(m[1] || m[2] || m[3] || m[4]); hi = 1e12; }
+      else if ((m = t.match(/(?:less than|under|below|within|up to|upto|<)\s*(\d+(?:\.\d+)?)/i))) { lo = 0; hi = +m[1]; }
       else if ((m = t.match(/^(\d+(?:\.\d+)?)\b/))) { lo = hi = +m[1]; }
       else if (n === 0 && /immediate/i.test(t)) { lo = hi = 0; }
       else return;
@@ -528,22 +549,37 @@
     for (const r of roots) { const o = [...r.querySelectorAll('[role=option]')].filter(isVisible); if (o.length) return o; }
     return [];
   }
+  // LinkedIn refreshes the suggestion list a moment after typing, so the first list can be stale (e.g. "United States"
+  // left over from an empty box). Wait until the list holds what was typed and stops changing, click the matching
+  // option, then check the box really shows it - a wrong pick is cleared so the field is filled again, never kept.
   async function pickSuggestion(el) {
-    const typed = (el.value || '').toLowerCase().trim();
-    let opts = [];
-    for (let i = 0; i < 14 && !opts.length; i++) { await sleep(200); opts = suggestionOptions(el); }
-    if (!opts.length) { log('combo_no_options', { value: el.value }); return false; }
-    const score = o => { const t = txt(o).toLowerCase(); return t.startsWith(typed) ? 3 : t.includes(typed) ? 2 : 1; };
-    const best = opts.slice().sort((a, b) => score(b) - score(a))[0];
-    const before = el.value;
-    await click(best, 'suggestion: ' + txt(best).slice(0, 40));
-    await sleep(400);
-    let ok = el.value !== before || el.getAttribute('aria-invalid') !== 'true';
-    if (!ok && S.native) {                                       // fallback: keyboard pick
-      el.focus(); await Bridge.send({ op: 'keys', keys: ['down', 'enter'] }, () => el.value !== before, 3000); ok = el.value !== before;
+    const typed = (el.value || '').toLowerCase().trim(), head = typed.split(',')[0].trim();
+    if (!head) return false;
+    const rel = o => txt(o).toLowerCase().includes(head);
+    let opts = [], prev = '', stable = 0;
+    for (let i = 0; i < 30; i++) {
+      await sleep(200); opts = suggestionOptions(el);
+      const sig = opts.map(txt).join('|');
+      if (opts.some(rel) && sig === prev) { if (++stable >= 2) break; } else stable = 0;
+      prev = sig;
     }
-    log('combo_pick', { picked: txt(best).slice(0, 60), value: el.value, ok });
-    decide(ok ? 'answer' : 'issue', `Picked suggestion "${txt(best).slice(0, 40)}"${ok ? '' : ' (not accepted)'}`);
+    if (!opts.length) { log('combo_no_options', { value: el.value }); return false; }
+    const match = opts.filter(rel);
+    if (!match.length) { log('combo_no_match', { value: el.value, options: opts.slice(0, 6).map(o => txt(o).slice(0, 40)) }); decide('issue', `No suggestion matches "${el.value.slice(0, 30)}"`); return false; }
+    const score = o => { const t = txt(o).toLowerCase(); return t.startsWith(typed) ? 4 : t.startsWith(head) ? 3 : 2; };
+    const best = match.sort((x, y) => score(y) - score(x))[0], want = txt(best);
+    const shows = () => (el.value || '').toLowerCase().includes(head);
+    const how = [];
+    await click(best, 'suggestion: ' + want.slice(0, 40)); await sleep(500); how.push('click');
+    let ok = shows() && el.getAttribute('aria-invalid') !== 'true';
+    if (!ok && S.native) {                                       // keyboard: arrow down to the same option, Enter
+      const cur = suggestionOptions(el), idx = cur.findIndex(o => txt(o) === want);
+      if (idx >= 0) { el.focus(); await Bridge.send({ op: 'keys', keys: [...Array(idx + 1).fill('down'), 'enter'] }, () => shows(), 3000); await sleep(300); ok = shows(); how.push('keys'); }
+    }
+    if (!ok) { const o = suggestionOptions(el).find(x => txt(x) === want); if (o && !halted()) { o.click(); await sleep(400); ok = shows(); how.push('dom'); } }
+    if (!ok && !shows()) { log('combo_wrong', { wanted: want.slice(0, 60), got: el.value }); setVal(el, ''); }
+    log('combo_pick', { picked: want.slice(0, 60), value: el.value, ok, how: how.join('>') });
+    decide(ok ? 'answer' : 'issue', `Picked suggestion "${want.slice(0, 40)}"${ok ? '' : ' (not accepted - field cleared to try again)'}`);
     return ok;
   }
   async function recheckNative() {
@@ -660,9 +696,18 @@
 
   // Every question a person (you or Claude) answered goes to kb/update_question_bank.md (written by the
   // hands). Claude later folds them into the knowledge bank and clears the processed entries.
+  // Keep a person's answer for next time - except a long free-text answer written for one company or job
+  // (it names the company); that one is still logged for the knowledge bank,
+  // but reusing it word for word at another company would be wrong.
+  function learnAnswer(q, a) {
+    const s = String(a), j = J(), co = String(j.company || '').toLowerCase().replace(/\s*[-|(].*$/, '').trim();
+    const specific = s.length > 60 && !/^@/.test(s) && co.length > 2 && s.toLowerCase().includes(co);
+    if (specific) { log('learn_skipped', { q, why: 'answer written for ' + (j.company || 'this job') + ' - not reused elsewhere' }); return; }
+    S.learned[norm(q)] = a; persist(); emit('learned', { q: norm(q), a });
+  }
   function recordAnswer(packet, a) {
     const rec = { t: new Date().toISOString().slice(0, 19), by: packet.by || 'unknown', q: String(packet.q || '').replace(/\s+/g, ' ').slice(0, 400),
-      type: packet.type || '', options: (packet.options || []).filter(o => o && !/^select an option$/i.test(o)).slice(0, 10), answer: String(a).slice(0, 400),
+      type: packet.type || '', options: (packet.options || []).filter(o => o && !/^select an option$/i.test(o)).slice(0, 10), answer: String(a).slice(0, 3000),
       mapped: /^@[QRF]:/.test(String(a)), job: J().title || '', company: J().company || '', user: (CFG.user && CFG.user.id) || '' };
     emit('record', rec);                                  // the app appends it to kb/update_question_bank.md
   }
@@ -690,58 +735,135 @@
     const about = readAbout();
     if (!meta.job_id || !about || about.text.length < 80) { j.resume = { state: 'none', why: !meta.job_id ? 'no job id' : 'no job description found' }; log('resume_skip', j.resume); return; }
     j.resume = { state: 'pending', job_id: meta.job_id, asked: Date.now() };
+    rtrace('requested', { job: meta.job_id, about_chars: about.text.length });
     const u = CFG.user || {};
     emit('tailor_request', { ...meta, user: u.id || '', user_name: u.name || [CFG.facts.first_name, CFG.facts.last_name].filter(Boolean).join(' '), captured_at: new Date().toISOString(), search: CFG.search ? CFG.search.keywords : '', about: { text: about.text, chars: about.text.length, truncated: about.truncated } });
     log('resume_request', { job: meta.job_id, chars: about.text.length });
   }
-  function resumeFileInput(d) {
-    const ins = [...d.querySelectorAll('input[type=file]')];
-    const near = el => { for (let n = el.parentElement, i = 0; n && i < 5; n = n.parentElement, i++) { const t = (n.innerText || '').toLowerCase(); if (t.length > 4) return t; } return ''; };
-    return ins.find(i => /resume|\bcv\b/i.test((i.id || '') + ' ' + (i.name || '') + ' ' + (i.getAttribute('aria-label') || '')))
-      || ins.find(i => /resume|\bcv\b/.test(near(i)) && !/cover letter/.test(near(i)))
-      || (ins.length === 1 && resumeRadios(d).length ? ins[0] : null);
+  // ---------- custom resume upload ----------
+  // LinkedIn has shown the resume step two ways: (1) an <input type=file> inside the dialog, (2) the newer layout
+  // with only the saved resumes as radios and an "Upload resume" control that creates/opens a file box when
+  // clicked. For (2) the control is clicked IN THE PAGE (never with the real mouse - that would open Windows'
+  // file dialog) and the file box it opens is caught before any dialog shows; the PDF is handed to it directly.
+  function rtrace(stage, detail) {                           // step-by-step trace of this job's resume, sent to the app
+    const rs = (S.job && S.job.resume) || null; if (!rs) return;
+    const now = new Date();                                  // local time, like the app's logs
+    (rs.trace = rs.trace || []).push({ t: now.toTimeString().slice(0, 8) + '.' + String(now.getMilliseconds()).padStart(3, '0'), stage, ...(detail || {}) });
+    log('resume_' + stage, detail || {});
   }
   const radioFor = (d, filename) => { const stem = filename.replace(/\.pdf$/i, '').toLowerCase(); return resumeRadios(d).find(r => (r.getAttribute('aria-label') || '').toLowerCase().startsWith(stem)); };
-  function uploadReport(d, r, ok, why) {                    // the app writes it to logs\server.log (+ the page part on failure)
-    const inp = resumeFileInput(d);
-    const area = (inp && (inp.closest('.jobs-document-upload, section, fieldset, form') || inp.parentElement)) || d;
-    emit('resume_upload', { job_id: r.job_id, file: r.filename, ok, why: why || '', inputs: [...d.querySelectorAll('input[type=file]')].map(i => i.id || i.name || '(no id)'),
-      radios: resumeRadios(applyDlg() || d).map(x => x.getAttribute('aria-label')).slice(0, 8), html: ok ? '' : String(area.outerHTML || '').slice(0, 30000) });
+  function allFileInputs() {                                  // every file box in the page, shadow roots included
+    const out = [], walk = root => { root.querySelectorAll('input[type=file]').forEach(i => out.push(i)); root.querySelectorAll('*').forEach(e => { if (e.shadowRoot) walk(e.shadowRoot); }); };
+    walk(document); return out;
+  }
+  const nearText = el => { for (let n = el.parentElement, i = 0; n && i < 5; n = n.parentElement, i++) { const t = (n.innerText || '').toLowerCase(); if (t.length > 4) return t.slice(0, 300); } return ''; };
+  const isResumeInput = i => /resume|\bcv\b/i.test((i.id || '') + ' ' + (i.name || '') + ' ' + (i.getAttribute('aria-label') || '')) || (/resume|\bcv\b/.test(nearText(i)) && !/cover letter/.test(nearText(i)));
+  function resumeFileInput(d) {
+    const ins = [...d.querySelectorAll('input[type=file]')];
+    const inDlg = ins.find(isResumeInput) || (ins.length === 1 && resumeRadios(d).length ? ins[0] : null);
+    if (inDlg) return inDlg;
+    // outside the dialog (some layouts keep the file box at the end of <body>)
+    return allFileInputs().find(i => !d.contains(i) && isResumeInput(i) && !/cover/i.test(i.id + ' ' + (i.name || ''))) || null;
+  }
+  function uploadControls(d) {                                // "Upload resume" buttons / labels in the dialog
+    const els = [...d.querySelectorAll('button, label, [role=button], a')];
+    const txtOf = e => ((e.innerText || e.textContent || '') + ' ' + (e.getAttribute('aria-label') || '')).replace(/\s+/g, ' ').trim();
+    return els.filter(e => /upload/i.test(txtOf(e)) && !/cover letter|photo|download/i.test(txtOf(e)))
+      .sort((a, b) => (/resume|cv/i.test(txtOf(b)) - /resume|cv/i.test(txtOf(a))));
+  }
+  function captureFileInput(trigger, ms = 4000) {
+    // click the control in the page and catch the file box it opens (input.click(), a label for an input, a newly
+    // added input, or the browser's file-picker API) without letting any file dialog show
+    return new Promise(resolve => {
+      let done = false; const before = new Set(allFileInputs());
+      const P = HTMLInputElement.prototype, oClick = P.click, oPicker = P.showPicker, oOpen = window.showOpenFilePicker;
+      const finish = (how, el) => { if (done) return; done = true; cleanup(); resolve({ how, el }); };
+      P.click = function () { if (this.type === 'file') { finish('input.click()', this); return; } return oClick.apply(this, arguments); };
+      if (oPicker) P.showPicker = function () { if (this.type === 'file') { finish('input.showPicker()', this); return; } return oPicker.apply(this, arguments); };
+      let pickerFile = null;
+      if (oOpen) window.showOpenFilePicker = function () { finish('showOpenFilePicker', null); return new Promise(r => { const w = setInterval(() => { if (pickerFile) { clearInterval(w); r([{ kind: 'file', name: pickerFile.name, getFile: async () => pickerFile }]); } }, 50); }); };
+      captureFileInput.givePickerFile = f => { pickerFile = f; };
+      const onClick = e => { const t = e.target; if (t && t.tagName === 'INPUT' && t.type === 'file') { e.preventDefault(); e.stopImmediatePropagation(); finish('label/click on file box', t); } };
+      document.addEventListener('click', onClick, true);
+      const mo = new MutationObserver(() => { const n = allFileInputs().find(i => !before.has(i)); if (n) setTimeout(() => finish('file box added to the page', n), 30); });
+      mo.observe(document.documentElement, { childList: true, subtree: true });
+      const timer = setTimeout(() => finish('nothing opened', null), ms);
+      function cleanup() { P.click = oClick; if (oPicker) P.showPicker = oPicker; document.removeEventListener('click', onClick, true); mo.disconnect(); clearTimeout(timer); setTimeout(() => { if (oOpen) window.showOpenFilePicker = oOpen; }, 30000); }
+      try { trigger.click(); } catch (e) { finish('click failed: ' + e.message, null); }
+    });
+  }
+  function describe(el) {
+    if (!el) return null;
+    return { tag: el.tagName.toLowerCase(), id: el.id || '', name: el.getAttribute('name') || '', aria: (el.getAttribute('aria-label') || '').slice(0, 80), accept: el.getAttribute('accept') || '',
+      text: ((el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim()).slice(0, 80), for: el.getAttribute('for') || '', visible: isVisible(el), inDialog: !!(applyDlg() && applyDlg().contains(el)) };
+  }
+  function uploadProbe(d) {                                   // what the page offered - written to logs\resume\ for every upload
+    return { url: location.href.split('?')[0], when: new Date().toISOString(), dialogText: ((d && d.innerText) || '').replace(/\s+\n/g, '\n').slice(0, 2500),
+      fileInputs: allFileInputs().map(describe), uploadControls: d ? uploadControls(d).map(describe).slice(0, 10) : [],
+      radios: d ? resumeRadios(d).map(r => ({ file: r.getAttribute('aria-label'), checked: r.checked })) : [],
+      buttons: d ? [...d.querySelectorAll('button, [role=button]')].map(b => btnText(b) || b.getAttribute('aria-label') || '').filter(Boolean).slice(0, 30) : [] };
+  }
+  function uploadReport(d, r, res) {
+    const dd = applyDlg() || d, rs = (S.job && S.job.resume) || {};
+    emit('resume_upload', { job_id: r.job_id, file: r.filename, ok: res.ok, why: res.why || '', how: res.how || '', title: (S.job || {}).title || '', company: (S.job || {}).company || '',
+      trace: rs.trace || [], probe: uploadProbe(dd), html: String((dd && dd.outerHTML) || '').slice(0, 1500000),
+      inputs: allFileInputs().map(i => i.id || i.name || '(no id)'), radios: dd ? resumeRadios(dd).map(x => x.getAttribute('aria-label')).slice(0, 8) : [] });
   }
   async function uploadResume(d, r) {
-    const res = await uploadResumeCore(d, r);
-    try { uploadReport(applyDlg() || d, r, res.ok, res.why); } catch (e) { }
+    let res;
+    try { res = await uploadResumeCore(d, r); } catch (e) { res = { ok: false, why: 'error: ' + (e && e.message || e) }; rtrace('error', { msg: String(e && e.stack || e).slice(0, 600) }); }
+    try { uploadReport(applyDlg() || d, r, res); } catch (e) { }
     uploadResume.why = res.why || '';
     return res.ok;
   }
-  async function uploadResumeCore(d, r) {
-    const inp = resumeFileInput(d);
-    if (!inp) { log('resume_upload', { ok: false, why: 'no upload field on this page' }); return { ok: false, why: 'no upload field on this page' }; }
+  function pdfFile(r) {
     const bin = atob(r.b64), bytes = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-    const dt = new DataTransfer();
-    dt.items.add(new File([bytes], r.filename, { type: 'application/pdf', lastModified: Date.now() }));
-    const before = resumeRadios(d).length;
-    inp.files = dt.files;
-    inp.dispatchEvent(new Event('input', { bubbles: true })); inp.dispatchEvent(new Event('change', { bubbles: true }));
+    return new File([bytes], r.filename, { type: 'application/pdf', lastModified: Date.now() });
+  }
+  async function uploadResumeCore(d, r) {
+    const file = pdfFile(r), before = resumeRadios(d).length;
+    rtrace('upload_start', { file: r.filename, kb: Math.round(file.size / 1024), radios: before });
+    let inp = resumeFileInput(d), how = inp ? (d.contains(inp) ? 'file box in the dialog' : 'file box elsewhere in the page') : '';
+    if (!inp) {
+      const ctrls = uploadControls(d);
+      rtrace('controls', { found: ctrls.map(c => (btnText(c) || c.getAttribute('aria-label') || c.tagName).slice(0, 50)) });
+      for (const c of ctrls.slice(0, 3)) {
+        if (c.tagName === 'LABEL' && c.htmlFor) { const t = document.getElementById(c.htmlFor); if (t && t.type === 'file') { inp = t; how = 'label for=' + c.htmlFor; break; } }
+        const got = await captureFileInput(c);
+        rtrace('click_upload_control', { control: (btnText(c) || c.getAttribute('aria-label') || c.tagName).slice(0, 50), result: got.how });
+        if (got.how === 'showOpenFilePicker') { captureFileInput.givePickerFile(file); how = 'file-picker API'; inp = 'picker'; break; }
+        if (got.el) { inp = got.el; how = got.how; break; }
+      }
+    }
+    if (!inp) { const why = 'no upload field on this page (and no "Upload resume" control that opens one)'; rtrace('no_input', {}); return { ok: false, why }; }
+    if (inp !== 'picker') {
+      const dt = new DataTransfer(); dt.items.add(file);
+      inp.files = dt.files;
+      inp.dispatchEvent(new Event('input', { bubbles: true })); inp.dispatchEvent(new Event('change', { bubbles: true }));
+      rtrace('file_set', { how, input: describe(inp) });
+    } else rtrace('file_set', { how });
     see('Uploading your resume for this job');
     for (let i = 0; i < 50; i++) {                          // LinkedIn uploads it and lists it on top (up to ~20 s)
       await sleep(400);
       const dd = applyDlg() || d;
-      if (radioFor(dd, r.filename) && resumeRadios(dd).length >= before) { log('resume_upload', { ok: true, file: r.filename, kb: Math.round(bytes.length / 1024) }); return { ok: true }; }
-      const err = (dd.innerText || '').match(/(file|upload)[^.\n]{0,60}(failed|too large|exceed|not supported|error)[^.\n]{0,40}/i);
-      if (err) { log('resume_upload', { ok: false, why: err[0] }); return { ok: false, why: err[0] }; }
+      if (radioFor(dd, r.filename)) { rtrace('listed', { after_ms: (i + 1) * 400, radios: resumeRadios(dd).length }); return { ok: true, how }; }
+      const err = (dd.innerText || '').match(/(file|upload|resume)[^.\n]{0,60}(failed|too large|exceed|not supported|error|couldn.t|try again)[^.\n]{0,40}/i);
+      if (err) { rtrace('linkedin_error', { text: err[0] }); return { ok: false, why: 'LinkedIn said: ' + err[0], how }; }
     }
-    log('resume_upload', { ok: false, why: 'LinkedIn did not list the uploaded file' }); return { ok: false, why: 'LinkedIn did not list the uploaded file within 20 s' };
+    rtrace('not_listed', { radios: resumeRadios(applyDlg() || d).map(x => x.getAttribute('aria-label')).slice(0, 10) });
+    return { ok: false, why: 'LinkedIn did not list the uploaded file within 20 s', how };
   }
   async function chooseResume(d) {
     const rr = resumeRadios(d), j = S.job || {}, rs = j.resume || {};
     if (!rr.length && !resumeFileInput(d)) return;
+    rs.sawStep = true;
+    if (rs.state === 'pending') rtrace('resume_step', { radios: rr.length, ready: !!RESUMES[rs.job_id], waited_ms: Date.now() - (rs.asked || Date.now()) });
     if (rs.state === 'pending') {                            // still being built: wait a little, then go on with your usual resume
       const wait = (CFG.resumeWaitSec || 45) * 1000;
       while (!RESUMES[rs.job_id] && Date.now() - rs.asked < wait && !S.stopFlag) { see('Waiting for your custom resume'); await sleep(500); }
       const got = RESUMES[rs.job_id];
-      if (!got) { rs.state = 'failed'; rs.why = 'not ready after ' + Math.round(wait / 1000) + ' s'; }
+      if (!got) { rs.state = 'failed'; rs.why = 'not ready after ' + Math.round(wait / 1000) + ' s'; rtrace('timeout', { waited_s: Math.round(wait / 1000) }); }
       else if (!got.ok) { rs.state = 'failed'; rs.why = got.error || 'not built'; }
       else {
         Object.assign(rs, { filename: got.filename, coverage_before: got.coverage_before, coverage_after: got.coverage_after, theme: got.theme });
@@ -763,6 +885,29 @@
     if (!want.checked) { await click(want, 'resume'); log('resume_select', { file }); if (rs.state !== 'uploaded') decide('answer', 'Resume: ' + file); }
   }
 
+  // ---------- every question of every job is recorded (job.json "answers" + logs\\jobs\\) ----------
+  function readBack(f) {                                    // what the field shows now, as LinkedIn will send it
+    try {
+      if (f.type === 'select') { const o = f.el.options[f.el.selectedIndex]; return o ? (o.text || o.value || '').trim() : ''; }
+      if (f.type === 'radio') { const i = (f.group || []).findIndex(r => r.checked); return i >= 0 ? f.options[i] : ''; }
+      if (f.type === 'checkbox') return (f.group || []).map((c, i) => c.checked ? f.options[i] || 'checked' : null).filter(Boolean).join(' | ');
+      return f.el && f.el.value !== undefined ? String(f.el.value) : '';
+    } catch (e) { return '?'; }
+  }
+  function qlog(f, data) {
+    const j = S.job, after = readBack(f);
+    const mon = j && j.money && j.money.find(m => m.q === (f.q || '').slice(0, 80));
+    const rec = { page: j && j.pages ? j.pages.length : 0, q: f.q, type: f.type, req: !!f.req, options: (f.options || []).slice(0, 25).map(o => String(o).slice(0, 120)),
+      answer: data.a === undefined ? null : (typeof data.a === 'string' && data.a.length > 600 ? data.a.slice(0, 600) + '…' : data.a),
+      src: data.src || '', res: data.res || '', shows: after.length > 600 ? after.slice(0, 600) + '…' : after, ...(mon ? { money: mon } : {}) };
+    if (j) { (j.answers = j.answers || []).push(rec); if (j.answers.length > 250) j.answers.shift(); }
+    log('q', { ...data, shows: rec.shows.slice(0, 120), ...(rec.options.length ? { options: rec.options.slice(0, 12).map(o => o.slice(0, 40)) } : {}), ...(mon ? { money: mon } : {}) });
+  }
+  function refreshShows() {                                 // read the fields again as the page is left (after any fixes)
+    const j = S.job; if (!j || !j.answers) return;
+    const page = j.pages ? j.pages.length : 0;
+    for (const f of questions()) { const r = [...j.answers].reverse().find(a => a.page === page && a.q === f.q); if (r) { const v = readBack(f); if (v !== r.shows) { r.shows_at_first = r.shows; r.shows = v; } } }
+  }
   async function fillPage() {
     const d = applyDlg(); if (!d) return true;
     await chooseResume(d);
@@ -776,24 +921,24 @@
         const sim = similar(f.q, 1)[0];
         if (sim && sim.score >= 0.8 && sim.sameNums) { r = { a: sim.ref, src: 'same as: ' + sim.q.slice(0, 50) }; src = r.src; a = r.a; S.learned[norm(f.q)] = sim.ref; persist(); log('alias_auto', { q: f.q, to: sim.q, score: sim.score }); decide('answer', `Same question as "${sim.q.slice(0, 40)}" - reused its answer`); }
       }
-      if (!r && f.value) { bump('prefill'); log('q', { q: f.q, type: f.type, a: f.value, src: 'prefill' }); continue; }
+      if (!r && f.value) { bump('prefill'); qlog(f, { q: f.q, type: f.type, a: f.value, src: 'prefill' }); continue; }
       if (!r) {
-        if (!f.req && CFG.fillOptional === false) { bump('skippedOptional'); log('q', { q: f.q, type: f.type, src: 'unknown_optional' }); continue; }
+        if (!f.req && CFG.fillOptional === false) { bump('skippedOptional'); qlog(f, { q: f.q, type: f.type, src: 'unknown_optional' }); continue; }
         a = await askHelp({ kind: 'question', q: f.q, type: f.type, options: f.options, req: f.req, value: f.value, similar: similar(f.q) });
-        if (a === undefined && !f.req) { bump('skippedOptional'); log('q', { q: f.q, type: f.type, src: 'optional_no_answer' }); continue; }
+        if (a === undefined && !f.req) { bump('skippedOptional'); qlog(f, { q: f.q, type: f.type, src: 'optional_no_answer' }); continue; }
         if (a === undefined) return 'abandon';
-        src = /^@[QRF]:/.test(String(a)) ? 'mapped to ' + String(a).slice(3, 50) : 'claude'; S.learned[norm(f.q)] = a; persist(); emit('learned', { q: norm(f.q), a });
+        src = /^@[QRF]:/.test(String(a)) ? 'mapped to ' + String(a).slice(3, 50) : 'claude'; learnAnswer(f.q, a);
       }
       let res = await fill(f, a);
       if (res === 'nofit') {
-        if (f.value) { bump('prefill'); log('q', { q: f.q, type: f.type, a: f.value, src: 'prefill(nofit:' + a + ')' }); continue; }
+        if (f.value) { bump('prefill'); qlog(f, { q: f.q, type: f.type, a: f.value, src: 'prefill(nofit:' + a + ')' }); continue; }
         const h = await askHelp({ kind: 'question', q: f.q, type: f.type, options: f.options, req: f.req, tried: a, reason: 'answer does not fit options' });
-        if (h === undefined) { if (!f.req) { bump('skippedOptional'); log('q', { q: f.q, type: f.type, a, src: 'nofit_optional' }); continue; } return 'abandon'; }
-        S.learned[norm(f.q)] = h; persist(); src = 'claude'; a = h; res = await fill(f, h);
+        if (h === undefined) { if (!f.req) { bump('skippedOptional'); qlog(f, { q: f.q, type: f.type, a, src: 'nofit_optional' }); continue; } return 'abandon'; }
+        learnAnswer(f.q, h); src = 'claude'; a = h; res = await fill(f, h);
       }
       if (src === 'claude') bump('helped'); else bump('auto');
       decide('answer', `${f.q.replace(/\*$/, '').slice(0, 44)} -> ${String(expand(a, f)).slice(0, 22)}`);
-      log('q', { q: f.q, type: f.type, a: typeof a === 'string' && a.length > 80 ? a.slice(0, 80) + '…' : a, src, res });
+      qlog(f, { q: f.q, type: f.type, a: typeof a === 'string' && a.length > 80 ? a.slice(0, 80) + '…' : a, src, res });
     }
     return true;
   }
@@ -886,13 +1031,26 @@
     }
     return handled;
   }
+  // The form is still open right after a Submit: LinkedIn is usually still sending it. Wait for the "sent" popup
+  // or for the form to close; if it stays, close it with Dismiss and keep the draft (Save) - never Discard.
+  async function settleAfterSubmit() {
+    const t0 = Date.now(), ls = S.lastSubmit;
+    log('after_submit_wait', { company: ls.company });
+    while (Date.now() - t0 < 20000 && applyDlg() && !halted()) { await sleep(300); if (sentPopup()) await handlePopups(); }
+    if (!applyDlg() || halted()) { log('after_submit_done', { secs: Math.round((Date.now() - t0) / 1000) }); return; }
+    const x = findBtn(applyDlg(), ['Dismiss']); if (x) await click(x, 'close submitted form');
+    for (let i = 0; i < 10; i++) { await sleep(400); const c = findPopup('Save this application'); if (c) { const b = findBtn(c, ['Save']); if (b) await click(b, 'keep draft'); break; } if (!applyDlg()) break; }
+    log('after_submit_closed', { company: ls.company, note: 'form stayed open after Submit - closed it and kept the draft; check this job on LinkedIn' });
+    decide('issue', `${ls.company}: form stayed open after Submit - kept as a draft, check it on LinkedIn`);
+  }
   async function abandon(reason) {
     if (halted()) { log('abandon_skipped', { reason, why: 'stopped - form left as it is' }); return; }
     S.abandoning = true; setTimeout(() => { S.abandoning = false; }, 15000);
     log('abandon', { reason });
     const d = applyDlg(); if (!d) return;
+    const keep = S.lastSubmit && Date.now() - S.lastSubmit.t < 90000;   // just submitted: keep the draft, never Discard it
     const x = findBtn(d, ['Dismiss']); if (x) await click(x, 'dismiss');
-    for (let i = 0; i < 10; i++) { await sleep(400); const c = findPopup('Save this application'); if (c) { const b = findBtn(c, ['Discard']); if (b) { await click(b, 'discard'); break; } } if (!applyDlg()) break; }
+    for (let i = 0; i < 10; i++) { await sleep(400); const c = findPopup('Save this application'); if (c) { const b = findBtn(c, [keep ? 'Save' : 'Discard']); if (b) { await click(b, keep ? 'keep draft' : 'discard'); break; } } if (!applyDlg()) break; }
   }
 
   // ---------- job list ----------
@@ -957,20 +1115,42 @@
     return { title: txt(best).replace(/\s*\(Verified job\)/, ''), company, applied: /Application submitted|Applied \d+ (second|minute|hour|day|week|month)s? ago/i.test(pt), closed: /No longer accepting applications/i.test(pt) };
   }
   const sameTitle = (a, b) => { const n = x => norm(x).replace(/[^a-z0-9]+/g, ' ').trim(); return !!a && !!b && (n(a) === n(b) || n(a).startsWith(n(b)) || n(b).startsWith(n(a))); };
+  // Waits until the details panel shows THIS card's job. If it doesn't, the card is clicked once more and given
+  // more time. The result carries matched=false when the panel still shows another job (or nothing): nothing it
+  // says ("Applied", no Easy Apply button...) may then be used for this card.
   async function waitDetail(card, ms = 6000) {
-    const t0 = Date.now(); let d = null;
-    while (Date.now() - t0 < ms) { d = detailJob(); if (d && sameTitle(d.title, card.title)) { await sleep(rnd(250, 500)); return detailJob() || d; } await sleep(250); }
-    log('detail_mismatch', { card: card.title, pane: d && d.title });
-    return d;
+    const look = async limit => { const t0 = Date.now(); let d = null; while (Date.now() - t0 < limit) { d = detailJob(); if (d && sameTitle(d.title, card.title)) { await sleep(rnd(250, 500)); return { d: detailJob() || d, ok: true }; } await sleep(250); } return { d, ok: false }; };
+    let r = await look(ms);
+    if (!r.ok) {
+      log('detail_mismatch', { card: card.title, company: card.company, pane: r.d && r.d.title, try: 1, ...panelProbe() });
+      try { if (card.el && card.el.isConnected) await click(card.el, 'card (again)'); } catch (e) { }
+      r = await look(ms + 4000);
+      if (!r.ok) log('detail_mismatch', { card: card.title, company: card.company, pane: r.d && r.d.title, try: 2, ...panelProbe() });
+    }
+    if (r.d) r.d.matched = r.ok;
+    return r.d || { matched: false, title: '', company: '', applied: false, closed: false };
+  }
+  function panelProbe() {                                   // what the right-hand panel showed when it did not match
+    const big = [...document.querySelectorAll('main a[href*="/jobs/view/"], main h1, main h2, main h1 a, main h2 a')].filter(isVisible)
+      .map(a => ({ t: txt(a).slice(0, 60), fs: Math.round(parseFloat(getComputedStyle(a).fontSize) || 0) })).slice(0, 6);
+    return { url_job: (location.search.match(/currentJobId=(\d+)/) || [])[1] || '', headings: big, main_chars: ((document.querySelector('main') || {}).innerText || '').length };
   }
   // decide after reading the job: apply, or pass with a reason
   function jobVerdict(card, d) {
-    const title = (d && d.title) || card.title, rec = seenRec(card.key), maxTries = CFG.maxTries || 2;
+    const matched = !!(d && d.matched);
+    const title = (matched && d.title) || card.title, rec = seenRec(card.key), maxTries = CFG.maxTries || 2;
     const inc = title.match(RX_INC), exc = title.match(RX_EXC);
     if (!inc) return { why: 'not an AI / AI-technology role' };
     if (exc) return { why: `"${exc[0].trim()}" role - excluded by your filter` };
-    if (card.applied || (d && d.applied) || (rec && rec.applied)) return { why: 'already applied', applied: true };
-    if (d && d.closed) return { why: 'no longer accepting applications' };
+    if (card.applied) return { why: 'already applied (the LinkedIn card says Applied)', applied: true, src: 'card' };
+    if (matched && d.applied) return { why: 'already applied (the job details say so)', applied: true, src: 'details' };
+    if (rec && rec.applied) {
+      // memory alone: trust it for jobs this copilot submitted; older notes are checked against LinkedIn
+      if (rec.src === 'submitted' || !matched) return { why: 'already applied (' + (rec.src === 'submitted' ? 'submitted by this copilot' : 'remembered from an earlier run') + (rec.t ? ' on ' + new Date(rec.t).toISOString().slice(0, 10) : '') + ')', applied: true, src: 'memory' };
+      log('memory_conflict', { title, company: card.company, note: 'remembered as applied, but LinkedIn shows no application - checking again', rec });
+    }
+    if (!matched) return { why: 'the job details did not load for this card - it will be tried again next run', retry: true };
+    if (d.closed) return { why: 'no longer accepting applications' };
     if (rec && rec.tries >= maxTries) return { why: `tried ${rec.tries}x before (${rec.last})` };
     return { apply: true, match: inc[0].trim() };
   }
@@ -1011,9 +1191,10 @@
     await pause(CFG.timing.readQuestion);                   // read the job before deciding
     if (S.stopFlag) { S.runTried.delete(card.key); return 'stopped'; }   // stopped while reading: decide this job next time
     const v = jobVerdict(card, d);
-    const title = (d && d.title) || card.title, company = (d && d.company) || card.company;
+    const title = (d && d.matched && d.title) || card.title, company = (d && d.matched && d.company) || card.company;
     if (!v.apply) {
-      if (v.applied) S.seen[card.key] = { ...(seenRec(card.key) || {}), applied: true, t: Date.now() };
+      if (v.applied && v.src !== 'memory') S.seen[card.key] = { ...(seenRec(card.key) || {}), applied: true, src: v.src, t: Date.now() };
+      if (v.retry) S.runSkipped.add(card.key);
       persist();
       log('card_skip', { title, company, why: v.why });
       decide('skip', `${title} @ ${company} - ${v.why}`);
@@ -1024,7 +1205,7 @@
     S.job.meta = jobMeta(card, d);
     requestResume(S.job.meta);                              // built in the background while the form is filled
     persist();
-    log('job_start', { title, company, match: v.match, native: S.native });
+    S.lastSubmit = null; log('job_start', { title, company, match: v.match, native: S.native });
     decide('open', `${title} @ ${company} - AI match "${v.match}", applying`); see('Opening Easy Apply');
     let eb = easyBtn(); for (let i = 0; i < 15 && !eb; i++) { await sleep(400); eb = easyBtn(); }
     if (!eb) { const m = (document.querySelector('main')?.innerText || '').match(/No longer accepting applications|Applied \d+ \w+ ago|Application submitted|Apply on company website/i); return finishJob('skipped', 'no Easy Apply button' + (m ? ' (' + m[0] + ')' : '')); }
@@ -1056,6 +1237,7 @@
       }
       if (st.kind === 'REVIEW' || st.kind === 'SINGLE') {
         if (st.kind === 'SINGLE') { const r = await fillPage(); if (r === 'abandon') { await abandon('help timeout'); return finishJob('abandoned'); } }
+        try { refreshShows(); } catch (e) { }
         if (!CFG.autoSubmit) { await abandon('autoSubmit off'); return finishJob('dry_run'); }
         const closedBefore = W.closed;                      // the "sent" popup can be closed before submit() returns
         const ok = await submit();
@@ -1066,8 +1248,16 @@
             const x = findBtn(applyDlg(), ['Dismiss']); if (x) await click(x, 'close sent form');
             for (let i = 0; i < 8; i++) { await sleep(300); const c = findPopup('Save this application'); if (c) { const db = findBtn(c, ['Discard']); if (db) await click(db, 'discard draft'); break; } if (!applyDlg()) break; }
           }
+          // LinkedIn can take 10-20 s to confirm (TechNET: the "sent" popup came 13 s after Submit) - wait for it
+          // instead of moving on with the form still open
+          S.lastSubmit = { t: Date.now(), key: card.key, company: card.company };
           const t0 = Date.now(), closed0 = closedBefore;
-          while (Date.now() - t0 < 6000 && W.closed === closed0) await sleep(150);
+          while (Date.now() - t0 < 25000 && W.closed === closed0) {
+            await sleep(250);
+            if (sentPopup()) { await handlePopups(); continue; }
+            if (!applyDlg() && Date.now() - t0 > 3000) break;   // form closed by itself
+          }
+          if (W.closed === closed0) log('submit_wait', { secs: Math.round((Date.now() - t0) / 1000), formOpen: !!applyDlg() });
           return finishJob(isApplied(card) || W.closed > closed0 ? 'applied' : 'applied?', W.closed > closed0 ? 'popup closed in ' + W.lastLatency + 'ms' : 'no popup seen');
         }
         if (!ok) { const h = await askHelp({ kind: 'stuck', text: 'submit did not complete: ' + (applyDlg()?.innerText || '').slice(0, 300) }); if (h === undefined) { await abandon('submit failed'); return finishJob('failed'); } }
@@ -1075,6 +1265,7 @@
       }
       const r = await fillPage();
       if (r === 'abandon' || r === false) { await abandon('help timeout'); return finishJob('abandoned'); }
+      try { refreshShows(); } catch (e) { }
       const n = await next();
       if (n !== 'moved') { await abandon('next: ' + n); return finishJob('abandoned', n); }
     }
@@ -1092,16 +1283,27 @@
     j.autoRate = s.questions ? Math.round(100 * ((s.auto + (s.prefill || 0)) / s.questions)) + '%' : 'n/a';
     S.jobs.push({ ...j, el: undefined });
     const rec = seenRec(j.key) || { tries: 0 };
-    if (/^applied/.test(result)) S.seen[j.key] = { applied: true, t: Date.now() };
+    if (/^applied/.test(result)) S.seen[j.key] = { applied: true, src: 'submitted', t: Date.now() };
     else if (result === 'skipped') S.seen[j.key] = { ...rec, noEasy: true, last: note, t: Date.now() };
     else if (result === 'stopped' || result === 'dry_run') S.seen[j.key] = { ...rec, last: result, t: Date.now() };   // doesn't count as a try
     else S.seen[j.key] = { ...rec, tries: (rec.tries || 0) + 1, last: result + (note ? ': ' + note : ''), t: Date.now() };
     decide(/^applied/.test(result) ? 'apply' : result === 'skipped' ? 'skip' : 'issue', `${/^applied/.test(result) ? 'Applied' : result}: ${j.title} @ ${j.company}${/^applied/.test(result) ? ' (' + Math.round(j.ms / 1000) + 's)' : ''}`);
     if (/^applied/.test(result)) { const today = new Date().toISOString().slice(0, 10); if (S.day.date !== today) S.day = { date: today, count: 0 }; S.day.count++; }
     log('job_end', { title: j.title, company: j.company, result, note, secs: Math.round(j.ms / 1000), stats: s, autoRate: j.autoRate });
+    const rsx = j.resume;
+    if (rsx && rsx.state === 'pending') {                    // a resume was asked for but the form never offered a resume step
+      rsx.state = 'unused'; rsx.why = rsx.sawStep ? 'the resume step was left before the custom resume was used' : 'this form had no resume step - LinkedIn used your saved resume';
+    }
+    try {                                                    // every job's questions + answers -> logs\\jobs\\ (and applied\\...\\job.json)
+      emit('job_record', { ...(j.meta || {}), title: j.title, company: j.company, result, note, secs: Math.round(j.ms / 1000), user: CFG.user ? CFG.user.id : '',
+        pages: j.pages || [], answers: j.answers || [], money: j.money || [], stats: j.stats || {}, resume: j.resume ? { state: j.resume.state, why: j.resume.why || '', file: j.resume.filename || j.resume.file || '' } : null });
+    } catch (e) { }
+    if (rsx && rsx.state !== 'off') {                        // the whole story of this job's resume -> logs\resume\trace-<date>.log
+      try { emit('resume_trace', { job_id: rsx.job_id || '', title: j.title, company: j.company, result, state: rsx.state, why: rsx.why || '', file: rsx.filename || rsx.file || '', trace: rsx.trace || [] }); } catch (e) { }
+    }
     if (/^applied/.test(result)) {                           // the app saves applied\<job title>\ (job.json + the resume sent)
       const rs = j.resume || {};
-      emit('job_applied', { ...(j.meta || {}), title: j.title, company: j.company, result, note, user: CFG.user ? CFG.user.id : '',
+      emit('job_applied', { ...(j.meta || {}), title: j.title, company: j.company, result, note, user: CFG.user ? CFG.user.id : '', answers: j.answers || [], pages: j.pages || [], money: j.money || [],
         resume: { custom: rs.state === 'uploaded', filename: rs.filename || '', file: rs.file || '', coverage_before: rs.coverage_before, coverage_after: rs.coverage_after, theme: rs.theme, why: rs.why || (rs.state === 'off' ? 'custom resume is off' : '') } });
     }
     S.job = null; persist();
@@ -1164,6 +1366,7 @@
         const today = new Date().toISOString().slice(0, 10);
         if (S.day.date === today && S.day.count >= CFG.dailyCap) { log('daily_cap', { cap: CFG.dailyCap }); break; }
         await handlePopups();
+        if (applyDlg() && S.lastSubmit && Date.now() - S.lastSubmit.t < 90000) await settleAfterSubmit();
         if (applyDlg()) { await abandon('leftover dialog'); }
         if (!applyDlg() && !onJobList() && !(await waitForJobList(4000))) {
           S.stopFlag = true; openSearch({ ...opts, max: max - done }, 'Left the job list'); break;
@@ -1260,6 +1463,7 @@
         card.el.scrollIntoView({ block: 'center' }); await sleep(rnd(250, 500));
         card.el.click();
         const d = await waitDetail(card);
+        if (!d.matched) { log('collect_skip', { title: card.title, why: 'job details did not load' }); continue; }
         await expandAbout();
         const about = readAbout();
         const meta = jobMeta(card, d);
@@ -1355,6 +1559,7 @@
       RESUMES[a.job_id] = { ...a, at: Date.now() };
       for (const k of Object.keys(RESUMES)) if (Date.now() - RESUMES[k].at > 15 * 60 * 1000) delete RESUMES[k];
       log('resume_ready', { job: a.job_id, ok: !!a.ok, error: a.error, cov: a.coverage_after, kb: a.b64 ? Math.round(a.b64.length * 3 / 4096) : 0 });
+      if (S.job && S.job.resume && S.job.resume.job_id === a.job_id) rtrace('ready', { ok: !!a.ok, error: a.error || '', after_ms: Date.now() - (S.job.resume.asked || Date.now()), kb: a.b64 ? Math.round(a.b64.length * 3 / 4096) : 0 });
       return 'ok';
     },
     effective: () => ({ facts: CFG.facts, bank: CFG.bank, concepts: CFG.concepts, filters: CFG.filters, timing: CFG.timing, settings: pickSettings() }),
@@ -1396,11 +1601,14 @@
     },
     exportLearned() { return JSON.stringify(S.learned); },
     reset(what = 'log') { if (what === 'all') { S.log = []; S.jobs = []; S.seen = {}; S.queue = []; } else S.log = []; persist(); return 'reset ' + what; },
-    _debug: { detect, questions, resolve, fitOption, listCards, nextCard, handshake, chooseResume, requestResume, resumeFileInput },
+    _debug: { detect, questions, resolve, fitOption, listCards, nextCard, handshake, chooseResume, requestResume, resumeFileInput, fillPage, expand, jobVerdict, waitDetail, detailJob, refreshShows },
   };
   // the control panel shows this status; send it whenever it changes
   let lastStatusJson = '';
-  setInterval(() => { try { const st = window.LEA.status(); st.decisions = S.decisions.slice(0, 6); const j = JSON.stringify(st); if (j !== lastStatusJson) { lastStatusJson = j; emit('status', st); } } catch (e) { } }, 1000);
+  // status to the app: at once when it changes, and every 5 s anyway - a freshly (re)started app has none until then,
+  // and the control panel keeps Start disabled while it has no status from this tab
+  let lastStatusAt = 0;
+  setInterval(() => { try { const st = window.LEA.status(); st.decisions = S.decisions.slice(0, 6); const j = JSON.stringify(st); if (j !== lastStatusJson || Date.now() - lastStatusAt > 5000) { lastStatusJson = j; lastStatusAt = Date.now(); emit('status', st); } } catch (e) { } }, 1000);
   log('loaded', { version: VERSION });
   emit('ready', { version: VERSION, url: location.pathname });
   // the bridge may not have been listening yet - keep asking for the user until the profile arrives

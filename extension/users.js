@@ -256,20 +256,20 @@
     const r = await APP.api('/api/users/save', { id: W.editing ? W.editing.id : null, profile: p });
     if (!r || r.error) return toast('Not saved: ' + ((r && r.error) || 'no answer'), 5000);
     const wasNew = !W.editing, name = p.facts.name, tex = W.tex; close();
-    const offNote = wantedTailor && !p.settings.tailorResume ? ' - custom resume stays off until you upload your resume .tex (Edit > Resume)' : '';
+    const offNote = wantedTailor && !p.settings.tailorResume ? ' - custom resume stays off until you upload your resume .tex on the Resume page' : '';
     if (tex) {
       toast('Reading your resume and test-building it (up to a minute)...', 60000);
       const x = await APP.api('/api/resume/base', { id: r.id, tex });
       if (!x || x.error || !x.ok) {
         if (p.settings.tailorResume) { p.settings.tailorResume = false; await APP.api('/api/users/save', { id: r.id, profile: p }); }   // nothing to build from
-        alert('The user was saved, but the resume could not be used, so custom resume stays off:\n\n' + ((x && x.error) || 'no answer from the app') + '\n\nFix the .tex and upload it again with Edit > Resume.');
+        alert('The user was saved, but the resume could not be used, so custom resume stays off:\n\n' + ((x && x.error) || 'no answer from the app') + '\n\nFix the .tex and upload it again on the Resume page.');
       }
       else {
         const msg = `Resume saved: ${(x.skills_rows || []).length} skill rows, ${x.bullets || 0} bullets${x.summary ? ', summary' : ''}.`;
         if (x.warnings && x.warnings.length) alert(msg + '\n\nNotes:\n- ' + x.warnings.join('\n- ')); else toast(msg, 5000);
       }
     }
-    await afterChange();
+    await afterChange(); if (window.ResumePage) window.ResumePage.load();
     if (wasNew && active !== r.id && confirm(`${name} was added. Apply as ${name} now?`)) { await APP.api('/api/users/activate', { id: r.id }); await afterChange(); }
     toast((wasNew ? name + ' added' : 'Saved') + offNote, offNote ? 7000 : 2600);
   };
@@ -280,6 +280,14 @@
     const u = users.find(x => x.id === id); if (!u) return toast('User not found: ' + id, 4000);
     openWizard(u, { step: RESUME_STEP, tailor: true });
   }
-  window.Users = { load, openResume };
+  // straight to one step of the wizard (Profile > Answer rules)
+  async function openStep(id, step) {
+    if (!users.length) await load();
+    const u = users.find(x => x.id === id); if (!u) return toast('User not found: ' + id, 4000);
+    openWizard(u, { step });
+  }
+  // the answer-rule questions with their labels and choices (shown read-only on the Profile page)
+  const policyRows = () => Q.filter(q => q.step === 5 && q.key.startsWith('facts.policy.')).map(q => ({ key: q.key.slice('facts.policy.'.length), label: q.label, opts: q.opts }));
+  window.Users = { load, openResume, openStep, policyRows, ANSWER_RULES_STEP: 5 };
   load();
 })();

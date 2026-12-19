@@ -143,6 +143,23 @@ resume for every job" with **Set it up** (opens just the Resume step) or **Not n
 Settings or Users > Edit > Resume). Setup also moves resume files from the old layout into `resume\users\<id>\`
 and offers to delete the old `keywords\.venv`.
 
+## What was answered, and the logs (to find mistakes)
+
+Every job the copilot opens is recorded with **every question**: its text, type, the options offered, the answer and
+the rule it came from, and what the field showed when the page was left (salary amounts also note any unit
+conversion, e.g. 480000 -> 4.8 lakh). Applied jobs keep this in `applied\<job title>\job.json` ("answers");
+every job, applied or not, also goes to `logs\jobs\<date>\<time>-<job id>-<result>.json`.
+
+```
+.venv\Scripts\python kb\check_answers.py              lists answers that look wrong (salary unit or bracket, years,
+                                                      notice, contact details, empty required fields, Yes/No, ...)
+.venv\Scripts\python kb\check_answers.py --since 2026-12-17
+```
+
+Other logs: `logs\server.log` (one line per step: resume built / uploaded / used, job records, LinkedIn tab
+connected or not), `logs\runs\run-<date>.log` (everything the LinkedIn tab logged), `logs\resume\` (every resume
+upload: what the page offered + the dialog), `logs\hands.log` (mouse/keyboard, and how the app was started).
+
 ## Stop, resume, exit (v0.4.0)
 
 - **Stop:** Ctrl+Alt+S (or Stop in the panel). The island then shows "Stopped - N jobs left".

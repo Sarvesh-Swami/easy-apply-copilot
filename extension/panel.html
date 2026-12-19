@@ -9,6 +9,10 @@
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
   <defs>
+    <symbol id="i-file" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></symbol>
+    <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5M5 20h14"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v12M7 11l5 5 5-5M5 20h14"/></symbol>
     <symbol id="i-run" viewBox="0 0 24 24"><path d="M3 12h4l3-8 4 16 3-8h4"/></symbol>
     <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></symbol>
     <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c1.2-3.4 3.7-5 6.5-5s5.3 1.6 6.5 5"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18 15c1.8.6 3 2.2 3.6 5"/></symbol>
@@ -44,13 +48,19 @@
       <svg><use href="#i-user"/></svg><div><div id="userName" class="user-name">...</div><div id="userSub" class="user-sub"></div></div>
     </div>
     <nav id="tabs" class="nav">
-      <button data-tab="users"><svg><use href="#i-users"/></svg><span>Users</span></button>
-      <button data-tab="run" class="on"><svg><use href="#i-run"/></svg><span>Run</span></button>
-      <button data-tab="settings"><svg><use href="#i-sliders"/></svg><span>Settings</span></button>
-      <button data-tab="profile"><svg><use href="#i-user"/></svg><span>Profile</span></button>
-      <button data-tab="knowledge"><svg><use href="#i-book"/></svg><span>Knowledge</span></button>
-      <button data-tab="queue"><svg><use href="#i-inbox"/></svg><span>Queue</span><b id="qCount" class="count hidden">0</b></button>
-      <button data-tab="logs"><svg><use href="#i-terminal"/></svg><span>Logs</span></button>
+      <div class="nav-label">Apply</div>
+      <button data-tab="run" class="on" title="Start and watch runs"><svg><use href="#i-run"/></svg><span>Run</span></button>
+      <button data-tab="queue" title="Questions from jobs that were saved and skipped"><svg><use href="#i-inbox"/></svg><span>Waiting questions</span><b id="qCount" class="count hidden">0</b></button>
+      <div class="nav-label">About you</div>
+      <button data-tab="profile" title="Name, contact, pay, links and written answers"><svg><use href="#i-user"/></svg><span>Profile</span></button>
+      <button data-tab="resume" title="Your LaTeX resume and the custom resume for every job"><svg><use href="#i-file"/></svg><span>Resume</span><b id="rsBadge" class="count soft hidden">new</b></button>
+      <button data-tab="users" title="Add, edit or switch the person the copilot applies as"><svg><use href="#i-users"/></svg><span>Users</span></button>
+      <div class="nav-label">Jobs &amp; answers</div>
+      <button data-tab="search" title="Which jobs to look for and which titles to apply to"><svg><use href="#i-search"/></svg><span>Job search</span></button>
+      <button data-tab="knowledge" title="Saved answers, rules and AI updates"><svg><use href="#i-book"/></svg><span>Knowledge</span></button>
+      <div class="nav-label">App</div>
+      <button data-tab="settings" title="How runs behave: limits, help when stuck, mouse and speed"><svg><use href="#i-sliders"/></svg><span>Settings</span></button>
+      <button data-tab="logs" title="Everything the script reads, decides and does"><svg><use href="#i-terminal"/></svg><span>Logs</span></button>
     </nav>
     <div class="side-foot">
       <div class="theme" role="group" aria-label="Theme">
@@ -81,7 +91,7 @@
         <div class="muted">Before each application the app can build a copy of your resume that shows that job's skills, and upload it
           as <i>Your_Name_Resume_Company.pdf</i>. Your answers and settings stay as they are - it only needs your resume as a LaTeX (.tex) file.</div>
         <div class="offer-row"><button id="offerSetup" class="btn primary">Set it up</button><button id="offerLater" class="btn ghost">Not now</button>
-          <span class="muted xs">You can turn it on later in Settings or Users &gt; Edit &gt; Resume.</span></div>
+          <span class="muted xs">You can set it up any time on the <b>Resume</b> page (left menu).</span></div>
       </div>
     </section>
 
@@ -119,6 +129,10 @@
 
       <section id="tab-run" class="tab">
         <div class="page-head"><h1>Run</h1><p>Start a batch from the LinkedIn search that's open in Chrome.</p></div>
+        <div id="setupCard" class="card setup hidden">
+          <div class="card-head"><h2>Getting set up</h2><span id="setupCount" class="muted small"></span></div>
+          <ul id="setupList" class="setup-list"></ul>
+        </div>
         <div class="stats">
           <div class="stat"><div class="stat-k"><svg><use href="#i-run"/></svg>Status</div><div id="stState" class="stat-v">idle</div></div>
           <div class="stat wide"><div class="stat-k"><svg><use href="#i-briefcase"/></svg>Current job</div><div id="stJob" class="stat-v sm">-</div></div>
@@ -153,28 +167,45 @@
 
       <!-- SETTINGS -->
       <section id="tab-settings" class="tab hidden">
-        <div class="page-head"><h1>Settings</h1><p>How each run behaves. Saved settings apply immediately, even mid-run.</p></div>
+        <div class="page-head"><h1>Settings</h1><p>How each run behaves. Saved settings apply immediately, even mid-run. Job search and the custom resume have their own pages.</p></div>
         <div class="card">
-          <div class="card-head"><h2>Running</h2></div>
+          <div class="card-head"><h2>Each run</h2></div>
           <div class="form-grid three">
             <label>Jobs per run<input id="setMax" type="number" min="1"></label>
             <label>Daily cap<input id="setCap" type="number" min="1"></label>
-            <label>When stuck<select id="setStuck"><option value="wait">Wait for an answer</option><option value="skip">Save job, move on</option></select></label>
-            <label>Who answers when it's stuck<select id="setHelper"><option value="claude">Claude helps (copy a message for Claude)</option><option value="me">I answer myself (no Claude)</option></select></label>
-            <label>Wait for an answer (minutes, 0 = forever)<input id="setHelpMin" type="number" min="0" step="0.5"></label>
-            <label>Pause between jobs, min (s)<input id="setGapMin" type="number" min="0" step="0.1"></label>
-            <label>Pause between jobs, max (s)<input id="setGapMax" type="number" min="0" step="0.1"></label>
-            <label>Input<select id="setInput"><option value="real">Real mouse only (stop if hands aren't running)</option><option value="auto">Real if available, else in-page</option><option value="dom">In-page only</option></select></label>
             <label>Submit<select id="setSubmit"><option value="true">Submit</option><option value="false">Dry run</option></select></label>
-            <label>Paste answers longer than (chars)<input id="setPaste" type="number" min="0"></label>
             <label>Retry a failed job, up to (times)<input id="setTries" type="number" min="1" max="5"></label>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-head"><h2>When a question is new</h2></div>
+          <div class="form-grid three">
+            <label>Who answers when it's stuck<select id="setHelper"><option value="claude">Claude helps (copy a message for Claude)</option><option value="me">I answer myself (no Claude)</option></select></label>
+            <label>When stuck<select id="setStuck"><option value="wait">Wait for an answer</option><option value="skip">Save job, move on</option></select></label>
+            <label>Wait for an answer (minutes, 0 = forever)<input id="setHelpMin" type="number" min="0" step="0.5"></label>
           </div>
           <div class="toggles">
             <label class="toggle"><input id="setOptional" type="checkbox"><span class="track"></span><span>Fill optional questions too (ask if unknown)</span></label>
             <label class="toggle"><input id="setDesktop" type="checkbox"><span class="track"></span><span>Desktop popup + beep from the hands when stuck</span></label>
-            <label class="toggle"><input id="setTailor" type="checkbox"><span class="track"></span><span>Custom resume for every job (built from the resume .tex uploaded in Users &gt; Edit &gt; Resume) <span id="tailorHint" class="muted"></span></span></label>
+          </div>
+          <p class="note">Copying the message for Claude (or pressing Hold) always makes the run wait with no time limit.</p>
+        </div>
+        <div class="card">
+          <div class="card-head"><h2>Mouse, keyboard and speed</h2></div>
+          <div class="form-grid three">
+            <label>Input<select id="setInput"><option value="real">Real mouse only (stop if hands aren't running)</option><option value="auto">Real if available, else in-page</option><option value="dom">In-page only</option></select></label>
+            <label>Paste answers longer than (chars)<input id="setPaste" type="number" min="0"></label>
+            <span></span>
+            <label>Pause between jobs, min (s)<input id="setGapMin" type="number" min="0" step="0.1"></label>
+            <label>Pause between jobs, max (s)<input id="setGapMax" type="number" min="0" step="0.1"></label>
           </div>
         </div>
+        <div class="savebar"><button id="btnResetSettings" class="btn ghost">Discard changes</button><button id="btnSaveSettings" class="btn primary">Save settings</button></div>
+      </section>
+
+      <!-- JOB SEARCH -->
+      <section id="tab-search" class="tab hidden">
+        <div class="page-head"><h1>Job search</h1><p>Which jobs the run looks for, and which titles it applies to or skips.</p></div>
         <div class="card">
           <div class="card-head"><h2>Default job search</h2><button id="btnOpenSearch" class="btn ghost sm"><svg><use href="#i-external"/></svg>Open it now</button></div>
           <div class="form-grid three">
@@ -192,7 +223,41 @@
           <label>Skip titles matching (regex)<textarea id="setExclude" rows="2"></textarea></label>
           <div class="inline-test"><input id="titleTest" placeholder="Test a job title, e.g. Senior GenAI Engineer"><span id="titleTestOut" class="muted"></span></div>
         </div>
-        <div class="savebar"><button id="btnResetSettings" class="btn ghost">Discard changes</button><button id="btnSaveSettings" class="btn primary">Save settings</button></div>
+        <div class="savebar"><button id="btnResetSearch" class="btn ghost">Discard changes</button><button id="btnSaveSearch" class="btn primary">Save job search</button></div>
+      </section>
+
+      <!-- RESUME -->
+      <section id="tab-resume" class="tab hidden">
+        <div class="page-head"><h1>Resume</h1><p>Upload your resume as a LaTeX (.tex) file once. Before each application the app builds a copy that shows that job's skills and uploads it as <i>Your_Name_Resume_Company.pdf</i>.</p></div>
+        <div class="card">
+          <div class="card-head"><h2>Custom resume for every job</h2><span id="rsState" class="pill"></span></div>
+          <div class="toggles first">
+            <label class="toggle"><input id="setTailor" type="checkbox"><span class="track"></span><span>Build a custom resume for every job <span id="tailorHint" class="muted"></span></span></label>
+          </div>
+          <p class="note">Off: your usual LinkedIn resume is sent. If a custom build ever fails, the usual resume is sent for that job and the run carries on.</p>
+        </div>
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-head"><h2>Your LaTeX resume</h2><span id="rsSaved" class="muted small"></span></div>
+            <div id="rsNow" class="rs-now">Loading...</div>
+            <ul id="rsWarn" class="rs-warn hidden"></ul>
+            <div class="toolbar" style="margin-top:14px">
+              <label class="btn primary filebtn"><svg><use href="#i-upload"/></svg><span id="rsUploadText">Upload .tex</span><input id="rsFile" type="file" accept=".tex"></label>
+              <button id="rsDownload" class="btn ghost"><svg><use href="#i-download"/></svg>Download current .tex</button>
+            </div>
+            <p class="note">To change your resume: download the current .tex, edit it (or edit it in Overleaf and use its download button), then upload it again here. Every custom resume after that is built from the new file.</p>
+          </div>
+          <div class="card">
+            <div class="card-head"><h2>Checks</h2><button id="rsRecheck" class="btn ghost sm"><svg><use href="#i-refresh"/></svg>Check again</button></div>
+            <ul id="rsChecks" class="rs-check"></ul>
+            <p class="note">Works with Jake's resume template and similar ones: a <i>Skills</i> section with rows like <code>\textbf{Languages:} Python, SQL</code> and bullets written with <code>\resumeItem{...}</code>. Only the skills (and the summary and bullets, if you add a wording library) change; everything else stays as you wrote it.</p>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-head"><h2>Recently built</h2><button id="rsReload" class="btn ghost sm"><svg><use href="#i-refresh"/></svg>Refresh</button></div>
+          <div class="table-wrap"><table id="rsTable"><thead><tr><th>Company</th><th>Job</th><th>Built</th><th>Job keywords shown</th><th>Skills added</th><th></th></tr></thead><tbody></tbody></table></div>
+          <p class="note">"Job keywords shown" is how many of the job's keywords your usual resume had, and how many the custom one has.</p>
+        </div>
       </section>
 
       <!-- PROFILE -->
@@ -201,6 +266,9 @@
         <div class="card"><div class="card-head"><h2>Basics</h2></div><div class="form-grid three" id="profBasics"></div></div>
         <div class="card"><div class="card-head"><h2>Address &amp; links</h2></div><div class="form-grid three" id="profAddr"></div></div>
         <div class="card"><div class="card-head"><h2>Long answers</h2></div><div id="profLong" class="stack"></div></div>
+        <div class="card"><div class="card-head"><h2>Answer rules</h2><button id="btnEditRules" class="btn ghost sm">Edit answer rules</button></div>
+          <p class="note" style="margin-top:0">How the questions that come up again and again are answered: experience, relocation, visa, notice, diversity and more ("Yes", "No" or "Ask me").</p>
+          <div id="profPolicy" class="policy-list"></div></div>
         <div class="savebar"><button id="btnResetProfile" class="btn ghost">Discard changes</button><button id="btnSaveProfile" class="btn primary">Save profile</button></div>
       </section>
 
@@ -328,5 +396,6 @@
 <script src="profile-merge.js"></script>
 <script src="panel.js"></script>
 <script src="users.js"></script>
+<script src="resume.js"></script>
 </body>
 </html>

@@ -138,6 +138,39 @@ function Add-Event([string]$type, $data) {
     [void]$Shared.events.Add($e)
     if ($Shared.events.Count -gt 3000) { $Shared.events.RemoveRange(0, 500) }
 }
+
+# ---------------- logs on disk (so a run can be looked at afterwards) ----------------
+#   logs\runs\run-<date>.log        everything the LinkedIn tab logs (one JSON line each: pages, answers, clicks, resume steps)
+#   logs\resume\trace-<date>.log    one line per job: the whole story of its custom resume (asked, built, uploaded, used)
+#   logs\resume\<date>\<time>-<job>-<ok|failed>.json/.html   every upload attempt: what the page offered + the dialog
+$LogDir = Split-Path $LogFile
+function Log-Line([string]$sub, [string]$name, [string]$line) {
+    try {
+        $d = Join-Path $LogDir $sub; if (-not (Test-Path -LiteralPath $d)) { New-Item -ItemType Directory -Force -Path $d | Out-Null }
+        [System.IO.File]::AppendAllText((Join-Path $d $name), $line + "`r`n", $Utf8)
+    } catch {}
+}
+function Log-RunEvent([string]$type, $data) {
+    $e = New-Dict; $e['at'] = (Get-Date).ToString('HH:mm:ss.fff'); $e['type'] = $type; $e['data'] = $data
+    Log-Line 'runs' ('run-' + (Get-Date).ToString('yyyy-MM-dd') + '.log') (ConvertTo-JsonText $e)
+}
+function Save-UploadReport($data) {
+    $id = [string]$data['job_id']; if ($id -notmatch '^\d{1,15}$') { $id = 'job' }
+    $day = (Get-Date).ToString('yyyy-MM-dd'); $dir = Join-Path (Join-Path $LogDir 'resume') $day
+    if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Force -Path $dir | Out-Null }
+    $base = Join-Path $dir ((Get-Date).ToString('HHmmss') + '-' + $id + '-' + $(if ($data['ok']) { 'ok' } else { 'failed' }))
+    $rep = New-Dict
+    foreach ($k in 'job_id', 'title', 'company', 'file', 'ok', 'why', 'how', 'trace', 'probe') { if (Has $data $k) { $rep[$k] = $data[$k] } }
+    [System.IO.File]::WriteAllText($base + '.json', (ConvertTo-JsonText $rep 0), $Utf8)
+    if ($data['html']) { [System.IO.File]::WriteAllText($base + '.html', [string]$data['html'], $Utf8) }
+    # keep the last 200 reports
+    try { $all = @(Get-ChildItem -LiteralPath (Join-Path $LogDir 'resume') -Recurse -File -Include '*.json', '*.html' | Sort-Object LastWriteTime -Descending); if ($all.Count -gt 400) { $all | Select-Object -Skip 400 | Remove-Item -Force -ErrorAction SilentlyContinue } } catch {}
+    return $base
+}
+function Mark-ExtSeen([string]$v) {
+    if (-not (Ext-Connected)) { SLog ('LinkedIn tab connected' + $(if ($v) { ' (extension ' + $v + ')' } else { '' })); $Shared.extWasConnected = $true }
+    $Shared.extSeen = [DateTime]::UtcNow.Ticks
+}
 function Ext-Connected { return ($Shared.extSeen -gt 0 -and ([DateTime]::UtcNow.Ticks - $Shared.extSeen) -lt 60000000) }   # seen in the last 6 s
 
 function Write-QuestionRecord($rec) {
@@ -376,6 +409,8 @@ function Save-Applied($d) {
     if (-not (Test-Path -LiteralPath $folder)) { New-Item -ItemType Directory -Force -Path $folder | Out-Null }
     $job = New-Dict
     foreach ($k in 'job_id', 'title', 'company', 'url', 'location', 'workplace', 'employment_type', 'posted', 'applicants', 'user', 'result', 'note') { if (Has $d $k) { $job[$k] = $d[$k] } }
+    # every question of the form: what was asked, the options, what we answered (and why) and what the field showed
+    foreach ($k in 'answers', 'money', 'pages') { if (Has $d $k) { $job[$k] = $d[$k] } }
     $job['applied_at'] = (Get-Date).ToString('yyyy-MM-ddTHH:mm:ss')
     $r = $d['resume']; $resume = New-Dict
     $outDir = Join-Path (Join-Path (Join-Path $ResumeDir 'out') ([string]$d['user'])) $id
@@ -437,7 +472,7 @@ function Merge-OldOverrides($ovs) {
 # ---------------- HTTP ----------------
 $Static = @{
     'panel.html' = 'text/html; charset=utf-8'; 'panel.css' = 'text/css; charset=utf-8'; 'panel.js' = 'text/javascript; charset=utf-8'
-    'panel-host.js' = 'text/javascript; charset=utf-8'; 'users.js' = 'text/javascript; charset=utf-8'; 'theme.js' = 'text/javascript; charset=utf-8'
+    'panel-host.js' = 'text/javascript; charset=utf-8'; 'users.js' = 'text/javascript; charset=utf-8'; 'resume.js' = 'text/javascript; charset=utf-8'; 'theme.js' = 'text/javascript; charset=utf-8'
     'config.js' = 'text/javascript; charset=utf-8'; 'profile-merge.js' = 'text/javascript; charset=utf-8'
     'icon16.png' = 'image/png'; 'icon48.png' = 'image/png'; 'icon128.png' = 'image/png'
 }
@@ -483,7 +518,7 @@ function Handle($ctx) {
     switch ($path) {
         # ---------- extension side ----------
         '/api/ext/poll' {
-            $Shared.extSeen = [DateTime]::UtcNow.Ticks
+            Mark-ExtSeen ([string]$q['v'])
             $Shared.extVersion = [string]$q['v']
             try { Check-Tailors } catch { SLog ('resume check failed: ' + $_.Exception.Message) }
             $out = New-Object System.Collections.ArrayList
@@ -492,7 +527,7 @@ function Handle($ctx) {
             $d = New-Dict; $d['cmds'] = $out.ToArray(); Send-Json $ctx $d; return
         }
         '/api/ext/events' {
-            $Shared.extSeen = [DateTime]::UtcNow.Ticks
+            Mark-ExtSeen ''
             foreach ($e in @($body['events'])) {
                 $type = [string]$e['type']; $data = $e['data']
                 if ($type -eq 'status') { $Shared.status = $data; $Shared.statusAt = [DateTime]::UtcNow.Ticks }
@@ -500,12 +535,29 @@ function Handle($ctx) {
                 elseif ($type -eq 'record') { Write-QuestionRecord $data }
                 elseif ($type -eq 'job_capture') { Save-JobCapture $data }
                 elseif ($type -eq 'resume_upload') {
-                    SLog ("resume upload for job $([string]$data['job_id']): " + $(if ($data['ok']) { 'OK - ' + [string]$data['file'] } else { 'FAILED - ' + [string]$data['why'] + ' | file inputs: ' + (@($data['inputs']) -join ', ') + ' | resumes listed: ' + (@($data['radios']) -join ', ') }))
-                    if (-not $data['ok'] -and $data['html']) { try { [System.IO.File]::WriteAllText((Join-Path (Split-Path $LogFile) ('resume-upload-' + [string]$data['job_id'] + '.html')), [string]$data['html'], $Utf8) } catch {} }
+                    $where = ''; try { $where = Save-UploadReport $data } catch { SLog ('could not save the upload report: ' + $_.Exception.Message) }
+                    SLog ("resume upload for job $([string]$data['job_id']): " + $(if ($data['ok']) { 'OK - ' + [string]$data['file'] + ' (' + [string]$data['how'] + ')' } else { 'FAILED - ' + [string]$data['why'] + $(if ($data['how']) { ' (' + [string]$data['how'] + ')' } else { '' }) + ' | file boxes: ' + (@($data['inputs']) -join ', ') + ' | resumes listed: ' + (@($data['radios']) -join ', ') }) + $(if ($where) { ' | report: ' + $where.Replace($Root, '').TrimStart('\', '/') + '.json' } else { '' }))
+                }
+                elseif ($type -eq 'job_record') {
+                    try {
+                        $id = [string]$data['job_id']; if ($id -notmatch '^\d{1,15}$') { $id = 'job' }
+                        $res = ([string]$data['result']) -replace '[^a-z_?]', ''; $res = $res.Replace('?', '-unsure')
+                        $dir = Join-Path (Join-Path $LogDir 'jobs') (Get-Date).ToString('yyyy-MM-dd')
+                        if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Force -Path $dir | Out-Null }
+                        $f = Join-Path $dir ((Get-Date).ToString('HHmmss') + '-' + $id + '-' + $res + '.json')
+                        [System.IO.File]::WriteAllText($f, (ConvertTo-JsonText $data 0), $Utf8)
+                        SLog ("job record: $([string]$data['title']) @ $([string]$data['company']) - $([string]$data['result']), " + @($data['answers']).Count + ' answers -> ' + $f.Replace($Root, '').TrimStart('\', '/'))
+                    } catch { SLog ('could not save the job record: ' + $_.Exception.Message) }
+                    Add-Event $type @{ job_id = [string]$data['job_id']; result = [string]$data['result'] }
+                }
+                elseif ($type -eq 'resume_trace') {
+                    Log-Line 'resume' ('trace-' + (Get-Date).ToString('yyyy-MM-dd') + '.log') ((Get-Date).ToString('HH:mm:ss') + '  ' + (ConvertTo-JsonText $data))
+                    SLog ("resume for job $([string]$data['job_id']) ($([string]$data['title']) @ $([string]$data['company'])): " + [string]$data['state'] + $(if ($data['why']) { ' - ' + [string]$data['why'] } else { '' }) + ' | job result: ' + [string]$data['result'])
                 }
                 elseif ($type -eq 'tailor_request') { try { Start-Tailor $data } catch { SLog ('resume start failed: ' + $_.Exception.Message) } }
                 elseif ($type -eq 'job_applied') { try { Save-Applied $data } catch { SLog ('saving applied job failed: ' + $_.Exception.Message) }; Add-Event $type $data }
                 else {
+                    if ($type -eq 'log' -or $type -eq 'decision') { Log-RunEvent $type $data }
                     if ($type -eq 'help') { $Shared.help = $data }
                     elseif ($type -eq 'help_done') { $Shared.help = $null }
                     elseif ($type -eq 'ready') { $Shared.ready = $data; $Shared.readyAt = [DateTime]::UtcNow.Ticks }
@@ -527,7 +579,11 @@ function Handle($ctx) {
             $d['seq'] = [long]$Shared.evSeq; $d['events'] = $ev.ToArray()
             $ext = New-Dict; $ext['connected'] = (Ext-Connected); $ext['version'] = $Shared.extVersion
             $ext['ready'] = $Shared.ready; $d['ext'] = $ext
-            $d['status'] = $(if ((Ext-Connected) -and $Shared.statusAt -gt 0 -and ([DateTime]::UtcNow.Ticks - $Shared.statusAt) -lt 300000000) { $Shared.status } else { $null })
+            $wasConn = [bool]$Shared.extWasConnected; $nowConn = [bool](Ext-Connected); $Shared.extWasConnected = $nowConn
+            if ($wasConn -and -not $nowConn) { SLog 'LinkedIn tab disconnected (no contact for 6 s - closed, reloaded, or the extension was reloaded)' }
+            # the tab re-sends its status every 5 s; while it is connected its last status stands (it was dropped after
+            # 30 s before, which left Start disabled when the tab had been idle or the app had just been restarted)
+            $d['status'] = $(if ($nowConn -and $Shared.statusAt -gt 0) { $Shared.status } else { $null })
             $d['help'] = $(if (Ext-Connected) { $Shared.help } else { $null })
             $d['hands'] = $true; $d['version'] = $Shared.version
             Send-Json $ctx $d; return
@@ -612,6 +668,45 @@ function Handle($ctx) {
         }
         '/api/resume/status' {
             Send-Json $ctx (Resume-Status ([string]$q['user'])); return
+        }
+        '/api/resume/tex' {
+            # the user's resume as uploaded (to edit and upload again); older installs only have base.tex
+            $dir = User-ResumeDir ([string]$q['user'])
+            $f = $null; foreach ($n in 'original.tex', 'base.tex') { $c = Join-Path $dir $n; if (Test-Path -LiteralPath $c) { $f = $c; break } }
+            if (-not $f) { Send-Json $ctx (Err 'no resume uploaded yet'); return }
+            $d = New-Dict; $d['ok'] = $true; $d['name'] = ([string]$q['user']) + '-resume.tex'; $d['tex'] = [System.IO.File]::ReadAllText($f, $Utf8)
+            $d['saved'] = (Get-Item -LiteralPath $f).LastWriteTime.ToString('yyyy-MM-dd HH:mm')
+            Send-Json $ctx $d; return
+        }
+        '/api/resume/recent' {
+            # the custom resumes built for this user, newest first
+            $user = [string]$q['user']; $list = New-Object System.Collections.ArrayList
+            $od = Join-Path (Join-Path $ResumeDir 'out') $user
+            if ($user -and (Test-Path -LiteralPath $od)) {
+                $dirs = @(Get-ChildItem -LiteralPath $od -Directory | Sort-Object LastWriteTime -Descending | Select-Object -First 40)
+                foreach ($dd in $dirs) {
+                    $e = New-Dict; $e['job_id'] = $dd.Name; $e['made_at'] = $dd.LastWriteTime.ToString('yyyy-MM-dd HH:mm')
+                    $e['has_pdf'] = [bool](Test-Path -LiteralPath (Join-Path $dd.FullName 'resume.pdf'))
+                    $ch = Join-Path $dd.FullName 'changes.json'
+                    if (Test-Path -LiteralPath $ch) {
+                        try {
+                            $c = Read-JsonFile $ch
+                            foreach ($k in 'title', 'company', 'url') { if (Has $c $k) { $e[$k] = $c[$k] } }
+                            if (Has $c 'coverage') { $e['before'] = $c['coverage']['before']; $e['after'] = $c['coverage']['after'] }
+                            if ((Has $c 'skills') -and (Has $c['skills'] 'added')) { $e['added'] = $c['skills']['added'] }
+                        } catch {}
+                    }
+                    [void]$list.Add($e)
+                }
+            }
+            $d = New-Dict; $d['items'] = $list.ToArray(); Send-Json $ctx $d; return
+        }
+        '/api/resume/pdf' {
+            $user = [string]$q['user']; $job = ([string]$q['job']) -replace '[^0-9A-Za-z_-]', ''
+            $f = Join-Path (Join-Path (Join-Path (Join-Path $ResumeDir 'out') $user) $job) 'resume.pdf'
+            if (-not $user -or -not $job -or -not (Test-Path -LiteralPath $f)) { Send-Json $ctx (Err 'that resume PDF is not there any more'); return }
+            $d = New-Dict; $d['ok'] = $true; $d['b64'] = [Convert]::ToBase64String([System.IO.File]::ReadAllBytes($f))
+            Send-Json $ctx $d; return
         }
         '/api/resume/base' {
             $id = [string]$body['id']; $tex = [string]$body['tex']

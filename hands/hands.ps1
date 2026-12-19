@@ -770,7 +770,12 @@ function Update-Alert([bool]$active, [string]$title, $hwnd) {
             if (-not $meMode) { try { [System.Windows.Forms.Clipboard]::SetText((Get-HelpMessage $script:helpData)) } catch {} }
             Close-Alert
             Ensure-Foreground $script:helpHwnd | Out-Null
+            # 1) through the app -> extension channel (works even when the Chrome window is covered or resized)
+            Queue-ExtCmd 'hold'
             $held = $false
+            $t = Get-Date
+            while (((Get-Date) - $t).TotalMilliseconds -lt 4000 -and -not $held) { Nap 150; if ([LeaNative]::FindLeaWindow() -and [LeaNative]::FoundTitle.Contains('"held":1')) { $held = $true } }
+            # 2) fallback: the mouse signal on the page
             for ($try = 1; $try -le 3 -and -not $held; $try++) {
                 Ensure-Foreground $script:helpHwnd | Out-Null
                 [void](Send-Signal 'hold')
@@ -778,7 +783,7 @@ function Update-Alert([bool]$active, [string]$title, $hwnd) {
                 while (((Get-Date) - $t).TotalMilliseconds -lt 1500 -and -not $held) { Nap 100; if ([LeaNative]::FindLeaWindow() -and [LeaNative]::FoundTitle.Contains('"held":1')) { $held = $true } }
             }
             if ($held) { Log 'brain put on hold - it now waits until the question is answered (no 2-minute limit)' 'Cyan' }
-            else { Log 'could not put the brain on hold (Chrome window covered?) - answer within the time limit, or press Hold in the control panel' 'Red' }
+            else { Queue-ExtCmd 'hold'; Log 'could not confirm the hold yet - asked the extension again; if the control panel timer still counts down, press Hold there' 'Red' }
             if ($meMode) {
                 $pw = Find-PanelWindow
                 if ($pw) { [LeaNative]::SetForegroundWindow($pw) | Out-Null; Log 'control panel brought to the front - answer the question there' 'Cyan' }
@@ -796,6 +801,16 @@ function Update-Alert([bool]$active, [string]$title, $hwnd) {
 # --- main loop -------------------------------------------------------------------
 Start-AppServer
 if (-not $NoPanel) { Open-Panel }
+# how this copy was started - to tell a shortcut from start.bat from a terminal when something differs
+try {
+    $me = Get-CimInstance Win32_Process -Filter "ProcessId=$PID" -ErrorAction Stop
+    $par = Get-CimInstance Win32_Process -Filter "ProcessId=$($me.ParentProcessId)" -ErrorAction Stop
+    $gp = $null; try { $gp = Get-CimInstance Win32_Process -Filter "ProcessId=$($par.ParentProcessId)" -ErrorAction Stop } catch {}
+    $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+    Log ("launch: by {0} <- {1} | folder {2} | admin {3} | panel http://localhost:{4}/ | chrome {5}" -f `
+        ($par.Name + ' ' + ([string]$par.CommandLine).Trim()).Substring(0, [Math]::Min(160, ($par.Name + ' ' + ([string]$par.CommandLine).Trim()).Length)),
+        $(if ($gp) { $gp.Name } else { '?' }), (Get-Location).Path, $admin, $Shared.port, $(if (Find-Chrome) { Find-Chrome } else { 'not found - the panel opens in the default browser' })) 'DarkGray'
+} catch { Log ("launch: could not read how this copy was started ({0})" -f $_.Exception.Message) 'DarkGray' }
 Log ("hands started{0}. Waiting for commands from the brain... (stop the run: Ctrl+Alt+S, control panel: Ctrl+Alt+P, island: Ctrl+Alt+I, quit: Exit in the panel or Ctrl+Alt+Q)" -f $(if ($DryRun) { ' [DRY RUN]' } else { '' })) 'Green'
 $lastId = -1; $lastSid = ''; $script:lastHwnd = $null; $idle = 0
 while ($true) {

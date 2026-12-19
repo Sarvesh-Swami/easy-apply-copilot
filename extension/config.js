@@ -65,6 +65,26 @@ window.LEA_CONFIG = {
  "bank": {},
  "concepts": [
   [
+   "identity_confirm",
+   "applying under your own identity|personally complete all interviews|perform the work yourself if hired",
+   "Yes"
+  ],
+  [
+   "privacy_notice",
+   "(read|accept|agree to|acknowledge).{0,60}privacy (notice|policy)|applicant privacy notice",
+   "Yes"
+  ],
+  [
+   "references_contact",
+   "contact (the |your )?references",
+   "Yes"
+  ],
+  [
+   "shift_timing",
+   "comfortable (with|working in|to work in|working) (the |a |our )?((night|rotational|us|uk|na|late|evening|general|flexible) )?(shift|shifts)( timings?)?|shift timings",
+   "@F:policy.willing"
+  ],
+  [
    "prev_company",
    "(worked|employed|interviewed|appeared for an? interview).{0,40}(with|for|at|in) .{0,60}(this company|the company|any .{0,20}location|pvt|ltd|limited|inc\\b|associate|subsidiary)|ex-?employee|previously (worked|employed|applied|interviewed)|employee id|in the last \\d+ days.{0,30}interview",
    "@F:policy.awkward"
@@ -111,7 +131,7 @@ window.LEA_CONFIG = {
   ],
   [
    "comfortable_yn",
-   "^are you (comfortable|willing|open|able|ready|okay|ok) (to|with|for|discussing|working|in)",
+   "(?:^are you (comfortable|willing|open|able|ready|okay|ok) (to|with|for|discussing|working|in))|(?:^would you be (willing|open|available|okay|ok) to (take up|take|attend|appear for|do|give) (a |an )?((telephonic|telephone|phone|video|virtual|online|technical|in.person|face.to.face) )?(interview|assessment|test|round))",
    "@F:policy.willing"
   ],
   [
@@ -126,7 +146,7 @@ window.LEA_CONFIG = {
   ],
   [
    "years",
-   "^how many years|years of (work |hands-on |relevant |professional )?experience|^total (years of )?experience|^(total |relevant )?experience \\(in years\\)|^how much experience",
+   "^how many years|years? of (total |overall |work |hands-on |relevant |professional |industry |full.?time )*experience|^total (years? of )?(work |professional |relevant )?experience|^(total |relevant )?experience \\(in years\\)|^how much experience",
    "@F:years"
   ],
   [
@@ -141,7 +161,7 @@ window.LEA_CONFIG = {
   ],
   [
    "salary_expected",
-   "(expected|expectation|ectc|desired).*(salary|ctc|compensation|package|pay)|^what('s| is) your ectc|salary expectation",
+   "(?:(expected|expectation|ectc|desired).*(salary|ctc|compensation|package|pay)|^what('s| is) your ectc|salary expectation)|(?:salary (range )?requirement)|(?:minimum (acceptable )?(salary|ctc|compensation|pay|package)|lowest (amount|salary|ctc) you (would|will|can) accept)",
    "@F:expected_ctc"
   ],
   [
@@ -166,7 +186,7 @@ window.LEA_CONFIG = {
   ],
   [
    "relocate",
-   "comfortable (for|with) (the )?work location|comfortable commuting|commut|relocat|comfortable (working )?(in )?(an )?(onsite|on-site|hybrid|remote|office)|work from (the )?office|willing to work (onsite|on-site|from office|hybrid)|open to (onsite|hybrid|remote)",
+   "(?:comfortable (for|with) (the )?work location|comfortable commuting|commut|relocat|comfortable (working )?(in )?(an )?(onsite|on-site|hybrid|remote|office)|work from (the )?office|willing to work (onsite|on-site|from office|hybrid)|open to (onsite|hybrid|remote))|(?:comfortable (with )?(working|to work) (from|in|at) (the |an |our )?office|onsite role.{0,40}comfortable)",
    "@F:policy.relocate"
   ],
   [
@@ -266,7 +286,7 @@ window.LEA_CONFIG = {
   ],
   [
    "country",
-   "^country$|country of residence",
+   "(?:^country$|country of residence)|(?:^which country (are you|do you) (currently )?(based|located|living|live|reside|residing|staying) ?(in)?$|^country of (residence|current residence)$|^(current )?country( of residence)?$|^in which country (are you|do you) (based|located|live))",
    "@F:address.country"
   ],
   [
@@ -321,7 +341,7 @@ window.LEA_CONFIG = {
   ],
   [
    "phone",
-   "phone|mobile",
+   "(?:phone|mobile)|(?:^contact (number|no\\.?)$)",
    "@F:phone"
   ],
   [
@@ -346,7 +366,7 @@ window.LEA_CONFIG = {
   ],
   [
    "why",
-   "why (do you want|are you interested|should we hire)|what makes you",
+   "(?:why (do you want|are you interested|should we hire)|what makes you)|(?:what (has )?attract(ed|s) you|why (this|our) (role|position|job|company)|why do you want to (join|work)|interest(ed|s)? you (in|about) this (role|position|job))",
    "@SUMMARY"
   ],
   [

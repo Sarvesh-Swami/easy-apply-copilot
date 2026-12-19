@@ -42,7 +42,7 @@ CONCEPTS = [
     ["comfortable_yn", r"^are you (comfortable|willing|open|able|ready|okay|ok) (to|with|for|discussing|working|in)", "@F:policy.willing"],
     ["years_select_total", r"select your total years of (professional )?experience", "@F:years"],
     ["months_extra", r"additional months of experience", "0 month"],
-    ["years", r"^how many years|years of (work |hands-on |relevant |professional )?experience|^total (years of )?experience|^(total |relevant )?experience \(in years\)|^how much experience", "@F:years"],
+    ["years", r"^how many years|years? of (total |overall |work |hands-on |relevant |professional |industry |full.?time )*experience|^total (years? of )?(work |professional |relevant )?experience|^(total |relevant )?experience \(in years\)|^how much experience", "@F:years"],
     ["salary_month", r"(expected|expectation).*(salary|ctc|compensation|package|pay).*month|month.*(expected|expectation).*(salary|ctc)", "@F:expected_monthly"],
     ["salary_current", r"(current|present|existing|cctc|last drawn).*(salary|ctc|compensation|package|pay)|^what('s| is) your cctc|current fixed|^what('s| is) your (annual |yearly )?(salary|ctc|compensation|package)( per annum| \\(.*\\))?$|^(annual )?(salary|ctc)( per annum)?$", "@F:current_ctc"],
     ["salary_expected", r"(expected|expectation|ectc|desired).*(salary|ctc|compensation|package|pay)|^what('s| is) your ectc|salary expectation", "@F:expected_ctc"],

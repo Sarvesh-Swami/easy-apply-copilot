@@ -1,0 +1,53 @@
+{
+ "rules": [
+  {
+   "id": "identity_confirm",
+   "pattern": "applying under your own identity|personally complete all interviews|perform the work yourself if hired",
+   "answer": "Yes",
+   "added": "2026-12-17",
+   "from": "pasted reply"
+  },
+  {
+   "id": "privacy_notice",
+   "pattern": "(read|accept|agree to|acknowledge).{0,60}privacy (notice|policy)|applicant privacy notice",
+   "answer": "Yes",
+   "added": "2026-12-17",
+   "from": "pasted reply"
+  },
+  {
+   "id": "references_contact",
+   "pattern": "contact (the |your )?references",
+   "answer": "Yes",
+   "added": "2026-12-17",
+   "from": "pasted reply"
+  },
+  {
+   "id": "shift_timing",
+   "pattern": "comfortable (with|working in|to work in|working) (the |a |our )?((night|rotational|us|uk|na|late|evening|general|flexible) )?(shift|shifts)( timings?)?|shift timings",
+   "answer": "@F:policy.willing",
+   "added": "2026-12-17",
+   "from": "pasted reply"
+  }
+ ],
+ "widen": {
+  "salary_expected": [
+   "salary (range )?requirement",
+   "minimum (acceptable )?(salary|ctc|compensation|pay|package)|lowest (amount|salary|ctc) you (would|will|can) accept"
+  ],
+  "phone": [
+   "^contact (number|no\\.?)$"
+  ],
+  "comfortable_yn": [
+   "^would you be (willing|open|available|okay|ok) to (take up|take|attend|appear for|do|give) (a |an )?((telephonic|telephone|phone|video|virtual|online|technical|in.person|face.to.face) )?(interview|assessment|test|round)"
+  ],
+  "relocate": [
+   "comfortable (with )?(working|to work) (from|in|at) (the |an |our )?office|onsite role.{0,40}comfortable"
+  ],
+  "why": [
+   "what (has )?attract(ed|s) you|why (this|our) (role|position|job|company)|why do you want to (join|work)|interest(ed|s)? you (in|about) this (role|position|job)"
+  ],
+  "country": [
+   "^which country (are you|do you) (currently )?(based|located|living|live|reside|residing|staying) ?(in)?$|^country of (residence|current residence)$|^(current )?country( of residence)?$|^in which country (are you|do you) (based|located|live)"
+  ]
+ }
+}

@@ -19,7 +19,7 @@ async function loadOV() {
   if (r && r.error) return;
   USER = r && r.profile || null; USERS = r && r.index || null;
   BASE = window.LEA_PROFILE.withProfile(GENERIC, USER);
-  showUser(); resumeOffer();
+  showUser(); resumeOffer(); setupCheck();
 }
 // one-time card for people who used the app before custom resumes existed (and anyone who skipped the Resume step)
 let RS = null;
@@ -37,11 +37,27 @@ async function tailorHint() {
   h.textContent = !r.has_base ? '- no resume uploaded yet' : !r.pdflatex ? '- LaTeX not installed: run Setup' : '';
 }
 $('offerLater').onclick = async () => { $('resumeOffer').classList.add('hidden'); await saveSection('settings', { resumeOfferSeen: true }, true); };
-$('offerSetup').onclick = () => {
-  if (!USER) return;
-  document.querySelector('#tabs button[data-tab=users]').click();
-  if (window.Users && window.Users.openResume) window.Users.openResume(USER.id);
-};
+$('offerSetup').onclick = () => { if (USER) goTab('resume'); };
+function goTab(t) { const b = document.querySelector('#tabs button[data-tab="' + t + '"]'); if (b) b.click(); }
+
+// ---------- "Getting set up" checklist on the Run page (hidden once everything is done) ----------
+async function setupCheck() {
+  const card = $('setupCard'); if (!card) return;
+  const f = (USER && USER.facts) || {}, st = USER ? (window.ResumePage && window.ResumePage.status()) || await APP.api('/api/resume/status?user=' + encodeURIComponent(USER.id)) : null;
+  const s = (USER && USER.settings) || {}, conn = !!(APP.state && APP.state.ext && APP.state.ext.connected);
+  const items = [
+    [!!USER, 'Add the person to apply as', 'Users', 'users'],
+    [!!(f.email && f.phone && f.years !== undefined && String(f.years) !== ''), 'Fill in your profile (email, phone, experience, pay)', 'Profile', 'profile'],
+    [!!(st && st.has_base) || s.resumeOfferSeen === true, 'Optional: upload your LaTeX resume for a custom resume per job', 'Resume', 'resume'],
+    [!!(s.search && s.search.keywords), 'Choose the job search (keywords, location)', 'Job search', 'search'],
+    [conn, 'Open a LinkedIn jobs tab in Chrome (with the extension loaded)', '', ''],
+  ];
+  const done = items.filter(x => x[0]).length;
+  card.classList.toggle('hidden', done === items.length);
+  $('setupCount').textContent = done + ' of ' + items.length + ' done';
+  $('setupList').innerHTML = items.map(([ok, text, btn, tab]) => `<li class="${ok ? 'ok' : ''}"><span class="tick">${ok ? '&#10003;' : ''}</span><span class="grow">${text}</span>${!ok && tab ? `<button class="btn ghost sm" data-go="${tab}">${btn}</button>` : ''}</li>`).join('');
+  $('setupList').querySelectorAll('[data-go]').forEach(b => b.onclick = () => goTab(b.dataset.go));
+}
 function showUser() {
   const n = (USERS && USERS.users || []).length;
   $('userName').textContent = USER ? USER.name : 'No user set up';
@@ -64,7 +80,8 @@ document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => {
   document.querySelectorAll('.tab').forEach(t => t.classList.toggle('hidden', t.id !== 'tab-' + b.dataset.tab));
   const t = b.dataset.tab;
   if (t === 'users' && window.Users) window.Users.load();
-  if (t === 'queue') loadQueue(); if (t === 'run') loadJobs(); if (t === 'knowledge') renderKnowledge();
+  if (t === 'queue') loadQueue(); if (t === 'run') { loadJobs(); setupCheck(); } if (t === 'knowledge') renderKnowledge();
+  if (t === 'resume' && window.ResumePage) window.ResumePage.load(); if (t === 'profile') fillPolicy();
 });
 document.querySelectorAll('#ksub button').forEach(b => b.onclick = () => {
   document.querySelectorAll('#ksub button').forEach(x => x.classList.toggle('on', x === b));
@@ -78,11 +95,11 @@ let lastStatus = null;
 async function refreshStatus() {
   const r = await page('status');
   const dot = $('dot'), txt = $('connText');
-  if (!r || r.error) { dot.className = 'dot bad'; txt.textContent = r?.error || 'Not connected'; $('btnStart').disabled = true; $('btnStop').disabled = true; $('btnResume').classList.add('hidden'); return; }
+  if (!r || r.error) { dot.className = 'dot bad'; txt.textContent = r?.error || 'Not connected'; $('btnStart').disabled = true; $('btnStart').title = 'Start is off: ' + (r?.error || 'not connected'); $('btnStop').disabled = true; $('btnResume').classList.add('hidden'); return; }
   const s = r.data; lastStatus = s;
   dot.className = 'dot ' + (s.running ? 'busy' : 'ok');
   txt.textContent = s.running ? 'Running' + (s.native ? ' - real mouse & keyboard' : ' - in-page input') : 'LinkedIn tab ready' + (s.user ? ' - ' + s.user.name : '');
-  $('btnStart').disabled = s.running; $('btnStop').disabled = !s.running;
+  $('btnStart').disabled = s.running; $('btnStop').disabled = !s.running; $('btnStart').title = s.running ? 'A run is in progress' : '';
   const canResume = !s.running && s.lastRun && s.lastRun.remaining > 0;
   $('btnResume').classList.toggle('hidden', !canResume); if (canResume) $('btnResume').lastChild.textContent = `Resume (${s.lastRun.remaining} left)`;
   if ($('recPending')) $('recPending').textContent = s.records ? `(${s.records} waiting for the hands to write them)` : '';
@@ -220,6 +237,8 @@ $('btnSaveSettings').onclick = async () => {
 };
 $('btnOpenSearch').onclick = async () => { const r = await page('openSearch'); toast(r?.error ? r.error : 'Opening the job search in the LinkedIn tab'); };
 $('btnResetSettings').onclick = async () => { await loadOV(); fillSettings(); fillRun(); toast('Unsaved changes discarded'); };
+$('btnSaveSearch').onclick = () => $('btnSaveSettings').onclick();         // one save for all run settings
+$('btnResetSearch').onclick = () => $('btnResetSettings').onclick();
 $('titleTest').oninput = () => {
   const t = $('titleTest').value; if (!t) return $('titleTestOut').textContent = '';
   try { const inc = new RegExp($('setInclude').value, 'i').test(t), exc = new RegExp($('setExclude').value, 'i').test(t); $('titleTestOut').textContent = inc && !exc ? '✓ would apply' : exc ? '✗ skipped (excluded word)' : '✗ skipped (not matching)'; } catch (e) { $('titleTestOut').textContent = 'invalid regex'; }
@@ -247,6 +266,14 @@ $('btnSaveProfile').onclick = async () => {
   await saveSection('facts', f);
 };
 $('btnResetProfile').onclick = async () => { await loadOV(); fillProfile(); toast('Unsaved changes discarded'); };
+// answer rules (facts.policy) - shown here, edited in the step-by-step editor
+function fillPolicy() {
+  const box = $('profPolicy'); if (!box) return;
+  const rows = (window.Users && window.Users.policyRows) ? window.Users.policyRows() : [], pol = (eff().facts && eff().facts.policy) || {};
+  const show = (r, v) => { if (v === undefined || v === '') return '<span class="muted">Ask me</span>'; const o = (r.opts || []).find(x => x[1] === v); return esc(o ? o[0].replace(/ - answer (Yes|No) automatically$/, '') : v); };
+  box.innerHTML = rows.map(r => `<div class="pol"><span>${esc(r.label)}</span><b>${show(r, pol[r.key])}</b></div>`).join('') || '<p class="muted">No user yet.</p>';
+}
+$('btnEditRules').onclick = () => { if (!USER) return toast('Add a user on the Users page first', 4000); window.Users.openStep(USER.id, window.Users.ANSWER_RULES_STEP); };
 
 // ---------- knowledge: answers ----------
 function renderKnowledge() { renderBank(); renderRules(); }
@@ -406,7 +433,7 @@ $('btnResetTries').onclick = async () => { const r = await page('resetTries'); t
 
 // ---------- live events from the LinkedIn tab ----------
 chrome.runtime.onMessage.addListener(msg => {
-  if (msg.from === 'app') { refreshStatus(); if (msg.data && msg.data.connected) { loadLogs(); loadJobs(); } return; }
+  if (msg.from === 'app') { refreshStatus(); setupCheck(); if (msg.data && msg.data.connected) { loadLogs(); loadJobs(); } return; }
   if (msg.from !== 'page') return;
   const { type, data } = msg;
   if (type === 'log') { addLog(data); if (data.ev === 'job_end' || data.ev === 'run_end') { loadJobs(); refreshStatus(); } if (data.ev === 'page') $('stPage').textContent = data.kind; if (data.ev === 'job_start') $('stJob').textContent = `${data.title} @ ${data.company}`; }
@@ -421,7 +448,7 @@ chrome.runtime.onMessage.addListener(msg => {
 });
 
 // ---------- init ----------
-function fillAll() { fillRun(); fillSettings(); fillProfile(); renderKnowledge(); }
+function fillAll() { fillRun(); fillSettings(); fillProfile(); fillPolicy(); renderKnowledge(); setupCheck(); if (window.ResumePage) window.ResumePage.load(); }
 (async () => {
   $('ver').textContent = 'v' + chrome.runtime.getManifest().version;
   await loadOV(); fillAll();
