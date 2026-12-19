@@ -120,6 +120,16 @@ window.LEA_CONFIG = {
    "@F:policy.awkward"
   ],
   [
+   "edu_masters",
+   "level of education.*(master|mca\b|m\\.?tech|mba|post.?graduat|ph\\.?d)",
+   "@F:masters"
+  ],
+  [
+   "edu_bachelors",
+   "level of education.*(bachelor|graduat|degree|b\\.?tech|bca\b|b\\.?sc|b\\.?e\b)",
+   "@F:bachelors"
+  ],
+  [
    "project_yn",
    "^(have you|did you|do you have).*(completed|delivered|led|developed|designed|created|handled|managed|shipped).*(project|pipeline|system|model|application|solution)",
    "@F:policy.experience"
@@ -151,17 +161,17 @@ window.LEA_CONFIG = {
   ],
   [
    "salary_month",
-   "(expected|expectation).*(salary|ctc|compensation|package|pay).*month|month.*(expected|expectation).*(salary|ctc)",
+   "(expected|expectation).*(salary|ctc|compensation|package|pay).*month|month.*(expected|expectation).*(salary|ctc)|salary expectation.{0,12}month",
    "@F:expected_monthly"
   ],
   [
    "salary_current",
-   "(current|present|existing|cctc|last drawn).*(salary|ctc|compensation|package|pay)|^what('s| is) your cctc|current fixed|^what('s| is) your (annual |yearly )?(salary|ctc|compensation|package)( per annum| \\\\(.*\\\\))?$|^(annual )?(salary|ctc)( per annum)?$",
+   "(current|present|existing|cctc|last drawn).*(salary|ctc|compensation|package|pay)|^what('s| is) your cctc|current fixed|^what('s| is) your (annual |yearly )?(salary|ctc|compensation|package)( per annum| \\\\(.*\\\\))?$|^(annual )?(salary|ctc)( per annum)?$|^cctc( \\(.*\\))?:?$",
    "@F:current_ctc"
   ],
   [
    "salary_expected",
-   "(?:(expected|expectation|ectc|desired).*(salary|ctc|compensation|package|pay)|^what('s| is) your ectc|salary expectation)|(?:salary (range )?requirement)|(?:minimum (acceptable )?(salary|ctc|compensation|pay|package)|lowest (amount|salary|ctc) you (would|will|can) accept)",
+   "(?:(expected|expectation|ectc|desired).*(salary|ctc|compensation|package|pay)|^what('s| is) your ectc|salary expectation|^ectc( \\(.*\\))?:?$|^expected ctc( \\(.*\\))?:?$)|(?:salary (range )?requirement)|(?:minimum (acceptable )?(salary|ctc|compensation|pay|package)|lowest (amount|salary|ctc) you (would|will|can) accept)",
    "@F:expected_ctc"
   ],
   [

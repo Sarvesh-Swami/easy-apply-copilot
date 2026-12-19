@@ -43,6 +43,11 @@ def base_text(base_tex):
 def tailor(job, base_tex, library, layout, out_dir, base_text_cache={}):
     parts = template.base_parts(base_tex)
     wanted = job_keywords(job, layout)
+    if layout.get("own_skills_only"):        # only skills you already list (or name in also_have / related) may be added
+        have = {n for r in layout["rows"] for n in r["base"]} | set(layout.get("also_have", []))
+        for extra in (layout.get("related") or {}).values():
+            have |= set(extra)
+        wanted = {n: w for n, w in wanted.items() if n in have}
     wanted_raw = set((job.get("review") or {}).get("final_keywords") or [])
     texts = [t for v in library["bullets"].values() for t in v]
     lines = fitter.line_counts(base_tex, texts, library["summaries"])

@@ -14,11 +14,16 @@
     });
   }
 
+  function sendProfile() {
+    if (!alive()) return;
+    chrome.runtime.sendMessage({ to: 'bg', cmd: 'profile' }).then(r => toPage('profile', { profile: r && r.profile, overrides: (r && r.overrides) || {} })).catch(() => { });
+  }
+
   document.addEventListener(CHAN + ':page', ev => {
     let m; try { m = JSON.parse(ev.detail); } catch (e) { return; }
     if (m.type === 'resp') { const r = pending.get(m.data.id); if (r) { pending.delete(m.data.id); r(m.data); } return; }
     if (!alive()) return;
-    if (m.type === 'ready') sendProfile();           // the brain (re)announced itself - hand it the active user
+    if (m.type === 'ready' || m.type === 'need_profile') sendProfile();           // the brain (re)announced itself - hand it the active user
     try { chrome.runtime.sendMessage({ from: 'page', type: m.type, data: m.data }).catch(() => { }); } catch (e) { }
   });
 
